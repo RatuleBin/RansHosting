@@ -120,7 +120,7 @@ foreach ($service_posts as $p) {
         'type'          => $type,
         'typeLabel'     => $items ? __('Service bundle', 'ranshosting') : ($types[$type] ?? ucfirst($type)),
         'plan'          => $items ? '' : ranshosting_get_meta($p->ID, 'plan'),
-        'cycleLabel'    => ($cycles[$cycle]['label'] ?? 'Yearly'),
+        'cycleLabel'    => $items ? '' : ($cycles[$cycle]['label'] ?? 'Yearly'),
         'notes'         => $items ? '' : ranshosting_get_meta($p->ID, 'notes'),
         'emails'        => $items ? [] : array_values(array_filter(array_map('trim', explode(',', (string) ranshosting_get_meta($p->ID, 'domain_emails'))))),
         'clientId'      => (int) ranshosting_get_meta($p->ID, 'client_id'),
@@ -494,12 +494,12 @@ function rhServiceCard(r, open) {
       </div>
 
       <div class="rh-row-money">
-        <div class="rh-amt">${rhEsc(rhMoney(r.currency, r.cost))} <small>${rhEsc(String(r.cycleLabel).toLowerCase())}</small></div>
+        <div class="rh-amt">${rhEsc(rhMoney(r.currency, r.cost))} ${r.cycleLabel ? `<small>${rhEsc(String(r.cycleLabel).toLowerCase())}</small>` : ''}</div>
         ${rhPayBadge(r)}
       </div>
 
       <div class="rh-row-actions">
-        ${r.paymentLink && bal > 0 ? `<a class="rh-btn rh-btn-primary rh-btn-sm" href="${rhEsc(r.paymentLink)}" target="_blank" rel="noopener">Pay ${rhEsc(rhMoney(r.currency, bal))}</a>` : ''}
+        ${!r.subServices.length && r.paymentLink && bal > 0 ? `<a class="rh-btn rh-btn-primary rh-btn-sm" href="${rhEsc(r.paymentLink)}" target="_blank" rel="noopener">Pay ${rhEsc(rhMoney(r.currency, bal))}</a>` : ''}
         <button type="button" class="rh-expander" data-expand="${r.id}" aria-expanded="${open ? 'true' : 'false'}" aria-controls="rh-d-${r.id}" aria-label="${open ? 'Hide' : 'Show'} details for ${rhEsc(r.domain)}">${rhIcon('chev')}</button>
       </div>
     </div>
@@ -579,7 +579,7 @@ function rhSummaryText(r) {
     `${r.domain} (${r.owner})`,
     `Service: ${r.typeLabel}${r.plan ? ', ' + r.plan : ''}`,
     `Term: ${r.startDate} to ${r.endDate} (${rhDaysPlain(r.daysLeft)})`,
-    `Amount: ${rhMoney(r.currency, r.cost)} ${String(r.cycleLabel).toLowerCase()}, ${r.paymentStatus}${rhBalance(r) > 0 ? ', balance ' + rhMoney(r.currency, rhBalance(r)) : ''}`,
+    `Amount: ${rhMoney(r.currency, r.cost)}${r.cycleLabel ? ' ' + String(r.cycleLabel).toLowerCase() : ''}, ${r.paymentStatus}${rhBalance(r) > 0 ? ', balance ' + rhMoney(r.currency, rhBalance(r)) : ''}`,
     r.paymentLink && rhBalance(r) > 0 ? `Pay: ${r.paymentLink}` : ''
   ].filter(Boolean).join('\n');
 }
