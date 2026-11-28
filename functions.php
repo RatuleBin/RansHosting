@@ -234,7 +234,7 @@ add_filter('default_title', function ($title, $post) {
 add_action('add_meta_boxes', function () {
     add_meta_box('ranshosting_client_details', __('Client contact', 'ranshosting'), 'ranshosting_render_client_box', 'rans_client', 'normal', 'high');
     add_meta_box('ranshosting_client_services', __('Services for this client', 'ranshosting'), 'ranshosting_render_client_services_box', 'rans_client', 'normal', 'default');
-    add_meta_box('ranshosting_service_details', __('Service, logins, technical health & billing', 'ranshosting'), 'ranshosting_render_meta_box', 'rans_hosting_service', 'normal', 'high');
+    add_meta_box('ranshosting_service_details', __('Service, logins & billing', 'ranshosting'), 'ranshosting_render_meta_box', 'rans_hosting_service', 'normal', 'high');
 });
 
 function ranshosting_admin_css() {
@@ -547,24 +547,6 @@ function ranshosting_render_meta_box($post) {
     </script>
 
     <div class="rh-admin-box">
-      <h4>Technical &amp; Domain Health</h4>
-      <div class="rh-admin-grid">
-        <div class="rh-admin-field"><label>Domain Expiry Date</label><input type="date" name="rh_domain_expiry" value="<?php echo esc_attr($m['domain_expiry']); ?>" /></div>
-        <div class="rh-admin-field">
-          <label>SSL Status</label>
-          <select name="rh_ssl_status">
-            <option value="active" <?php selected($m['ssl_status'], 'active'); ?>>Active (HTTPS)</option>
-            <option value="expiring" <?php selected($m['ssl_status'], 'expiring'); ?>>Expiring Soon</option>
-            <option value="none" <?php selected($m['ssl_status'], 'none'); ?>>No SSL</option>
-          </select>
-        </div>
-        <div class="rh-admin-field"><label>Server IP</label><input type="text" name="rh_server_ip" value="<?php echo esc_attr($m['server_ip']); ?>" /></div>
-        <div class="rh-admin-field"><label>Registrar</label><input type="text" name="rh_registrar" value="<?php echo esc_attr($m['registrar']); ?>" /></div>
-        <div class="rh-admin-field" style="grid-column: span 2;"><label>Nameservers</label><input type="text" name="rh_nameservers" value="<?php echo esc_attr($m['nameservers']); ?>" /></div>
-      </div>
-    </div>
-
-    <div class="rh-admin-box">
       <h4>Main Service Invoice, Dates &amp; Payment</h4>
       <div class="rh-admin-grid">
         <div class="rh-admin-field"><label>Term Start Date</label><input type="date" name="rh_start_date" value="<?php echo esc_attr($m['start_date']); ?>" required /></div>
@@ -665,11 +647,6 @@ add_action('save_post_rans_hosting_service', function ($post_id) {
     $map = [
         'start_date'     => 'sanitize_text_field',
         'end_date'       => 'sanitize_text_field',
-        'domain_expiry'  => 'sanitize_text_field',
-        'ssl_status'     => 'sanitize_key',
-        'server_ip'      => 'sanitize_text_field',
-        'registrar'      => 'sanitize_text_field',
-        'nameservers'    => 'sanitize_text_field',
         'cost'           => 'sanitize_text_field',
         'paid'           => 'sanitize_text_field',
         'currency'       => 'sanitize_text_field',
@@ -686,8 +663,7 @@ add_action('save_post_rans_hosting_service', function ($post_id) {
         $val = call_user_func($cb, wp_unslash($_POST[$field_name]));
 
         // Whitelist / format checks so bad input cannot break the portal.
-        if (in_array($key, ['start_date', 'end_date', 'domain_expiry'], true) && $val !== '' && !ranshosting_valid_date($val)) continue;
-        if ($key === 'ssl_status' && !in_array($val, ['active', 'expiring', 'none'], true)) $val = 'active';
+        if (in_array($key, ['start_date', 'end_date'], true) && $val !== '' && !ranshosting_valid_date($val)) continue;
         if ($key === 'payment_status' && !in_array($val, ['Paid', 'Unpaid', 'Partial'], true)) $val = 'Unpaid';
         if (in_array($key, ['cost', 'paid'], true)) $val = $val === '' ? '' : (string) max(0, (float) $val);
 
