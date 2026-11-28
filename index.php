@@ -122,8 +122,9 @@ foreach ($service_posts as $p) {
     $items = ranshosting_sub_services($p->ID);
     $row = [
         'id'            => $p->ID,
-        'domain'        => get_the_title($p->ID),
+        'domain'        => ranshosting_display_title(get_the_title($p->ID)),
         'owner'         => ranshosting_get_meta($p->ID, 'owner'),
+        'ownerLabel'    => ranshosting_display_title(ranshosting_get_meta($p->ID, 'owner')),
         'clientEmail'   => ranshosting_get_meta($p->ID, 'client_email'),
         'clientPhone'   => ranshosting_get_meta($p->ID, 'client_phone'),
         'type'          => $type,
@@ -174,8 +175,29 @@ foreach ($service_posts as $p) {
     $services[] = $row;
 }
 
+$balance_invoice = null;
+if ($selected_client !== '' && $services) {
+    $client_ids = array_unique(array_column($services, 'clientId'));
+    $client_id = count($client_ids) === 1 ? reset($client_ids) : 0;
+    $client = $client_id ? get_post($client_id) : null;
+    $due_services = array_filter($services, function ($service) {
+        return !$service['demo'] && $service['paymentStatus'] !== 'Paid'
+            && $service['cost'] > ($service['paymentStatus'] === 'Partial' ? max(0, $service['paid']) : 0);
+    });
+    if ($due_services && $client && $client->post_type === 'rans_client' && $client->post_title === $selected_client) {
+        $balance_invoice = [
+            'clientId' => $client_id,
+            'number' => ranshosting_get_meta($client_id, 'c_balance_invoice', 'BAL-' . $client_id),
+            'link' => esc_url_raw(ranshosting_get_meta($client_id, 'c_balance_link'), ['https', 'http']),
+            'instructions' => ranshosting_get_meta($client_id, 'c_balance_instructions'),
+            'clientName' => ranshosting_display_title($selected_client),
+        ];
+    }
+}
+
 $config = [
     'data'        => $services,
+    'balanceInvoice' => $balance_invoice,
     'invoiceLogo' => esc_url_raw($rh_logo, ['http', 'https']),
     'payInst'     => $pay_instructions,
     'home'        => home_url('/'),
@@ -209,7 +231,7 @@ $config = [
       </div>
       <h1>
         <?php if ($selected_client !== ''): ?>
-          Hello, <span class="rh-grad"><?php echo esc_html($selected_client); ?></span>
+          Hello, <span class="rh-grad"><?php echo esc_html(ranshosting_display_title($selected_client)); ?></span>
         <?php else: ?>
           Your hosting, <span class="rh-grad">all in one place</span>
         <?php endif; ?>
@@ -223,7 +245,10 @@ $config = [
       </p>
     </div>
     <div class="rh-hero-actions">
-      <button type="button" class="rh-btn rh-btn-primary" onclick="rhToggleWa(true, this)">Talk to support</button>
+      <?php if ($balance_invoice): ?>
+        <button type="button" class="rh-btn rh-btn-primary" data-act="balance-invoice">View outstanding invoice</button>
+      <?php endif; ?>
+      <button type="button" class="rh-btn <?php echo $balance_invoice ? 'rh-btn-outline' : 'rh-btn-primary'; ?>" onclick="rhToggleWa(true, this)">Talk to support</button>
       <a class="rh-btn rh-btn-outline" href="https://calendly.com/ranstechdigital/est" target="_blank" rel="noopener">Book a meeting</a>
       <?php if ($selected_client !== '' && $is_editor): ?>
         <a class="rh-btn rh-btn-ghost" href="<?php echo esc_url(home_url('/')); ?>">All clients</a>
@@ -490,7 +515,7 @@ function rhServiceCard(r, open) {
     <div class="rh-row">
       <div class="rh-row-id">
         <div class="rh-domain">
-          <a href="https://${rhEsc(r.domain)}" target="_blank" rel="noopener">${rhEsc(r.domain)}</a>
+          <span>${rhEsc(r.domain)}</span>
           ${r.terminated ? '<span class="rh-badge rh-badge-bad">Terminated</span>' : ''}
           ${r.demo ? '<span class="rh-badge rh-badge-demo">Demo</span>' : ''}
         </div>
@@ -499,7 +524,7 @@ function rhServiceCard(r, open) {
           ${r.plan ? `<span>${rhEsc(r.plan)}</span>` : ''}
         </div>
         ${r.terminationDate ? `<p class="rh-muted">${rhTerminationNotice(r)}</p>` : ''}
-        <div class="rh-owner-line">${rhEsc(r.owner)}${r.clientEmail ? ` <span>${rhEsc(r.clientEmail)}</span>` : ''}</div>
+        <div class="rh-owner-line">${rhEsc(r.ownerLabel)}${r.clientEmail ? ` <span>${rhEsc(r.clientEmail)}</span>` : ''}</div>
       </div>
 
       <div class="rh-row-term">
@@ -658,7 +683,7 @@ function rhGroupHead(owner, rs) {
   return `
     <header class="rh-group-head">
       <div class="rh-group-id">
-        <h3>${rhEsc(owner)}</h3>
+        <h3>${rhEsc(rs[0]?.ownerLabel || owner)}</h3>
         <div class="rh-group-meta">${rhPlural(rs.length, 'service')} · next renewal ${rhEsc(next.domain)}, ${rhDaysPlain(next.daysLeft)} · ${balTxt ? '<b>' + rhEsc(balTxt) + '</b> due' : 'all paid'}</div>
         <div class="rh-group-types">${pills}</div>
       </div>
@@ -851,6 +876,35 @@ function rhSubServiceRows(r) {
   </tr>`).join('');
 }
 
+function rhOpenBalanceInvoice() {
+  const invoice = RH.balanceInvoice;
+  if (!invoice) return;
+  const rows = RH_DATA.filter(r => r.clientId === invoice.clientId && !r.demo && rhBalance(r) > 0);
+  if (!rows.length) return;
+  const totals = new Map();
+  for (const r of rows) totals.set(r.currency, (totals.get(r.currency) || 0) + Math.round(rhBalance(r) * 100));
+  const amounts = Array.from(totals, ([currency, cents]) => rhMoney(currency, cents / 100));
+  $('rh-invoice-print').innerHTML = `
+    <div class="rh-inv-top">
+      <div class="rh-inv-brand">${RH.invoiceLogo ? `<img class="rh-inv-logo" src="${rhEsc(RH.invoiceLogo)}" alt="RansTech Digital">` : '<div class="rh-inv-badge">R</div>'}</div>
+      <div class="rh-inv-meta"><strong>Outstanding invoice ${rhEsc(invoice.number)}</strong><br>${rhEsc(invoice.clientName)}</div>
+    </div>
+    <table class="rh-inv-table">
+      <thead><tr><th scope="col">Service</th><th scope="col">Invoice</th><th scope="col">Balance due</th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td>${rhEsc(r.domain)}</td><td>${rhEsc(r.invoiceNo)}</td><td>${rhEsc(rhMoney(r.currency, rhBalance(r)))}</td></tr>`).join('')}</tbody>
+    </table>
+    <div class="rh-inv-total"><span>${totals.size === 1 ? 'Total due' : 'Totals by currency'}</span><span>${amounts.map(rhEsc).join('<br>')}</span></div>
+    <div class="rh-inv-pay"><strong>How to pay</strong><br>
+      ${invoice.instructions ? rhEsc(invoice.instructions).replace(/\n/g, '<br>') : ''}
+      ${totals.size > 1 ? '<p>Contact support to arrange payment across currencies.</p>' : invoice.link
+        ? `<p><a class="rh-btn rh-btn-primary" href="${rhEsc(invoice.link)}" target="_blank" rel="noopener">Pay ${rhEsc(amounts[0])}</a></p>`
+        : '<p>No online payment link has been set up. Contact support if you need help paying.</p>'}
+    </div>`;
+  $('rh-invoice-mail').style.display = 'none';
+  $('rh-invoice-modal').style.display = 'flex';
+  $('rh-invoice-close').focus();
+}
+
 function rhOpenInvoice(id) {
   const r = RH_DATA.find(x => x.id === id);
   if (!r) return;
@@ -872,7 +926,7 @@ function rhOpenInvoice(id) {
     </div>
     ${r.terminationDate ? `<p class="rh-inv-policy">${rhTerminationNotice(r)}</p>` : ''}
     <div class="rh-inv-cols">
-      <div><div class="rh-inv-label">Billed to</div><strong>${rhEsc(r.owner)}</strong><br/>${rhEsc(r.clientEmail || '')}${r.clientPhone ? '<br/>' + rhEsc(r.clientPhone) : ''}</div>
+      <div><div class="rh-inv-label">Billed to</div><strong>${rhEsc(r.ownerLabel)}</strong><br/>${rhEsc(r.clientEmail || '')}${r.clientPhone ? '<br/>' + rhEsc(r.clientPhone) : ''}</div>
       <div><div class="rh-inv-label">From</div><strong>RansTech Digital</strong><br/>${rhEsc(RH.contact)}<br/>WhatsApp ${rhEsc(RH.waDisplay)}</div>
     </div>
     <table class="rh-inv-table">
@@ -1032,6 +1086,7 @@ document.addEventListener('click', (ev) => {
     }
     return;
   }
+  if (t.dataset.act === 'balance-invoice') return rhOpenBalanceInvoice();
   if (t.dataset.confirm) { if (!confirm(t.dataset.confirm)) ev.preventDefault(); return; }
   if (t.dataset.copy !== undefined) return rhCopy(t.dataset.copy, t.dataset.label);
   if (t.dataset.toggle) {
