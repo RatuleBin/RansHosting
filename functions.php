@@ -643,6 +643,7 @@ function ranshosting_render_meta_box($post) {
       update();
     })();
     </script>
+    <input type="hidden" name="rh_service_form_complete" value="1" />
     <?php
 }
 
@@ -652,6 +653,14 @@ add_action('save_post_rans_hosting_service', function ($post_id) {
     }
     if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) return;
     if (!current_user_can('edit_post', $post_id)) return;
+
+    // The final marker is absent if PHP truncated the submitted fields.
+    if (($_POST['rh_service_form_complete'] ?? '') !== '1') {
+        add_filter('redirect_post_location', function ($location) {
+            return add_query_arg('rh_incomplete_service_form', '1', $location);
+        });
+        return;
+    }
 
     $map = [
         'start_date'     => 'sanitize_text_field',
@@ -1003,6 +1012,12 @@ add_action('admin_post_rh_row_action', function () {
     }
     wp_safe_redirect(add_query_arg('rh_notice', rawurlencode($msg), admin_url('edit.php?post_type=rans_hosting_service')));
     exit;
+});
+
+add_action('admin_notices', function () {
+    $screen = get_current_screen();
+    if (!$screen || $screen->post_type !== 'rans_hosting_service' || !isset($_GET['rh_incomplete_service_form'])) return;
+    echo '<div class="notice notice-error"><p>' . esc_html__('Service details were not updated because the form submission was incomplete. Reload the editor and try again. If this happens with a large service, ask your host to check PHP’s max_input_vars setting.', 'ranshosting') . '</p></div>';
 });
 
 add_action('admin_notices', function () {
