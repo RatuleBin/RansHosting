@@ -862,7 +862,6 @@ function rhOpenInvoice(id) {
     <div class="rh-inv-top">
       <div class="rh-inv-brand">
         ${RH.invoiceLogo ? `<img class="rh-inv-logo" src="${rhEsc(RH.invoiceLogo)}" alt="RansTech Digital">` : '<div class="rh-inv-badge">R</div>'}
-        <div><div class="rh-inv-title">RansHosting</div><div class="rh-inv-sub">by RansTech Digital, ranstechdigital.com</div></div>
       </div>
       <div class="rh-inv-meta">
         <strong>Invoice ${rhEsc(r.invoiceNo)}</strong><br/>
