@@ -40,3 +40,7 @@ After deploying this update, clear any existing page or CDN cache once. If a cac
 ## Invoice branding and renewal policy
 
 Invoices use the configured RansHosting logo, or the existing R badge if none is set. Client portal login details are withheld at 45 days before the main service end date and stay hidden after expiry; staff retain access. The main service end date is the invoice due date. If a balance is still due 30 calendar days after that date, the portal marks the service terminated and keeps the invoice and record visible. This is a calculated portal status: it does not suspend or delete anything at a hosting provider. The notice uses the WordPress site's calendar date.
+
+## Consolidated outstanding invoice
+
+On a client record, use **Outstanding balance invoice** to set its optional invoice number, payment instructions, and payment link. The client-specific portal displays an invoice for all outstanding published services linked to that client, including remaining balances on partial payments. It is a live summary, not a new charge or a replacement for the individual invoices. Totals are shown separately by currency; the single payment link is available only for a single-currency balance. Confirm and allocate payments manually against the individual services. The invoice follows the existing portal access mode; use private links if you do not want payment instructions visible on an open client portal.

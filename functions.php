@@ -45,6 +45,16 @@ function ranshosting_get_meta($post_id, $key, $default = '') {
     $val = get_post_meta($post_id, '_rh_' . $key, true);
     return ($val === '' || $val === false) ? $default : $val;
 }
+// Normalize legacy encoded titles for display only; matching and access keys use original values.
+function ranshosting_display_title($title) {
+    for ($pass = 0; $pass < 3; $pass++) {
+        $decoded = html_entity_decode($title, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if ($decoded === $title) break;
+        $title = $decoded;
+    }
+    return $title;
+}
+
 function ranshosting_valid_date($s) {
     if (!is_string($s) || !preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/D', $s, $parts)) return false;
     return checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]);
@@ -282,6 +292,21 @@ function ranshosting_render_client_box($post) {
       </div>
     </div>
     <div class="rh-admin-field"><label>Internal notes</label><textarea name="rh_c_notes" rows="2"><?php echo esc_textarea($notes); ?></textarea></div>
+    <div class="rh-admin-box" style="margin-top:16px">
+      <h4><?php esc_html_e('Outstanding balance invoice', 'ranshosting'); ?></h4>
+      <p class="description"><?php esc_html_e('Clients can view one invoice for all unpaid balances. Add a payment link here when ready. The link is shown only when the outstanding balance uses one currency.', 'ranshosting'); ?></p>
+      <div class="rh-admin-grid">
+        <div class="rh-admin-field"><label><?php esc_html_e('Invoice number (optional)', 'ranshosting'); ?>
+          <input type="text" name="rh_c_balance_invoice" value="<?php echo esc_attr(ranshosting_get_meta($post->ID, 'c_balance_invoice')); ?>" />
+        </label></div>
+        <div class="rh-admin-field"><label><?php esc_html_e('Payment link', 'ranshosting'); ?>
+          <input type="url" name="rh_c_balance_link" value="<?php echo esc_attr(ranshosting_get_meta($post->ID, 'c_balance_link')); ?>" placeholder="https://" />
+        </label></div>
+      </div>
+      <div class="rh-admin-field"><label><?php esc_html_e('Payment instructions (shown on the invoice)', 'ranshosting'); ?>
+        <textarea name="rh_c_balance_instructions" rows="3"><?php echo esc_textarea(ranshosting_get_meta($post->ID, 'c_balance_instructions')); ?></textarea>
+      </label></div>
+    </div>
     <p class="description" style="margin-top:8px;">Contact details here are copied onto every service of this client, so reminders and invoices always use them. Renaming a client changes its private portal link.</p>
     <?php
 }
@@ -346,6 +371,14 @@ add_action('save_post_rans_client', function ($post_id, $post) {
     update_post_meta($post_id, '_rh_c_email', sanitize_email(wp_unslash($_POST['rh_c_email'] ?? '')));
     update_post_meta($post_id, '_rh_c_phone', sanitize_text_field(wp_unslash($_POST['rh_c_phone'] ?? '')));
     update_post_meta($post_id, '_rh_c_notes', sanitize_textarea_field(wp_unslash($_POST['rh_c_notes'] ?? '')));
+
+    foreach (['c_balance_invoice' => 'sanitize_text_field', 'c_balance_instructions' => 'sanitize_textarea_field', 'c_balance_link' => 'esc_url_raw'] as $key => $sanitize) {
+        $field = 'rh_' . $key;
+        if (!isset($_POST[$field]) || !is_string($_POST[$field])) continue;
+        $raw = wp_unslash($_POST[$field]);
+        $value = $key === 'c_balance_link' ? esc_url_raw($raw, ['https', 'http']) : $sanitize($raw);
+        update_post_meta($post_id, '_rh_' . $key, wp_slash($value));
+    }
 
     foreach (ranshosting_client_services($post_id) as $svc) {
         ranshosting_sync_client_to_service($svc->ID, $post_id);
