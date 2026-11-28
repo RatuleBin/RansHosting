@@ -36,3 +36,7 @@ The editor uses sub-service rows for plan details, email accounts, and portal no
 RansHosting marks portal responses private and non-cacheable. Client, service, and portal settings changes automatically request a homepage purge through WP Rocket or LiteSpeed Cache when available; multiple changes in one request queue one purge. Other integrations can use the `ranshosting_purge_portal_cache` action, which receives the portal URL.
 
 After deploying this update, clear any existing page or CDN cache once. If a cache serves HTML before WordPress runs, configure it to bypass the portal URL, including its query-string variants; the theme cannot invalidate an independently managed host or CDN cache by itself. Static assets remain cacheable.
+
+## Invoice branding and renewal policy
+
+Invoices use the configured RansHosting logo, or the existing R badge if none is set. Client portal login details are withheld at 45 days before the main service end date and stay hidden after expiry; staff retain access. The main service end date is the invoice due date. If a balance is still due 30 calendar days after that date, the portal marks the service terminated and keeps the invoice and record visible. This is a calculated portal status: it does not suspend or delete anything at a hosting provider. The notice uses the WordPress site's calendar date.

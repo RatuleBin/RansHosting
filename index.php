@@ -90,23 +90,32 @@ if ($selected_client !== '' && isset($client_index[$selected_client])) {
 }
 $add_client_url = admin_url('post-new.php?post_type=rans_client');
 
-$today_ts = strtotime(wp_date('Y-m-d'));
+$today_ts = strtotime(wp_date('Y-m-d') . ' UTC');
 $services = [];
 foreach ($service_posts as $p) {
-    // Every login on this service. Usernames, passwords and notes only leave the server when the viewer may see them.
+    $end_date = ranshosting_get_meta($p->ID, 'end_date');
+    $has_end = ranshosting_valid_date($end_date);
+    $days_left = $has_end ? (int) ((strtotime($end_date . ' UTC') - $today_ts) / DAY_IN_SECONDS) : 999;
+    $cost = ranshosting_service_cost($p->ID);
+    $paid = (float) ranshosting_get_meta($p->ID, 'paid', 0);
+    $payment_status = ranshosting_get_meta($p->ID, 'payment_status', 'Unpaid');
+    $balance = $payment_status === 'Paid' ? 0 : ($payment_status === 'Partial' ? max(0, $cost - max(0, $paid)) : $cost);
+    $terminated = $has_end && $days_left <= -30 && $balance > 0;
+    $termination_date = $has_end && $balance > 0 ? gmdate('Y-m-d', strtotime($end_date . ' +30 days UTC')) : '';
+    $logins_locked = !$is_editor && $has_end && $days_left <= 45;
     $logins_out = [];
-    foreach (ranshosting_get_logins($p->ID) as $l) {
-        $logins_out[] = [
-            'label' => (string) ($l['label'] ?? ''),
-            'url'   => (string) ($l['url'] ?? ''),
-            'user'  => $show_creds ? (string) ($l['user'] ?? '') : '',
-            'pass'  => $show_creds ? (string) ($l['pass'] ?? '') : '',
-            'note'  => $show_creds ? (string) ($l['note'] ?? '') : '',
-        ];
+    if (!$logins_locked) {
+        foreach (ranshosting_get_logins($p->ID) as $l) {
+            $logins_out[] = [
+                'label' => (string) ($l['label'] ?? ''),
+                'url'   => (string) ($l['url'] ?? ''),
+                'user'  => $show_creds ? (string) ($l['user'] ?? '') : '',
+                'pass'  => $show_creds ? (string) ($l['pass'] ?? '') : '',
+                'note'  => $show_creds ? (string) ($l['note'] ?? '') : '',
+            ];
+        }
     }
 
-    $end_date  = ranshosting_get_meta($p->ID, 'end_date');
-    $days_left = $end_date ? (int) ceil((strtotime($end_date) - $today_ts) / DAY_IN_SECONDS) : 999;
     $type      = ranshosting_get_meta($p->ID, 'service_type', 'hosting');
     $cycle     = ranshosting_get_meta($p->ID, 'billing_cycle', 'yearly');
 
@@ -125,6 +134,9 @@ foreach ($service_posts as $p) {
         'emails'        => $items ? [] : array_values(array_filter(array_map('trim', explode(',', (string) ranshosting_get_meta($p->ID, 'domain_emails'))))),
         'clientId'      => (int) ranshosting_get_meta($p->ID, 'client_id'),
         'logins'        => $logins_out,
+        'loginsLocked'  => $logins_locked,
+        'terminated'    => $terminated,
+        'terminationDate' => $termination_date,
         'startDate'     => ranshosting_get_meta($p->ID, 'start_date'),
         'endDate'       => $end_date,
         'daysLeft'      => $days_left,
@@ -133,7 +145,7 @@ foreach ($service_posts as $p) {
         'serverIp'      => ranshosting_get_meta($p->ID, 'server_ip'),
         'registrar'     => ranshosting_get_meta($p->ID, 'registrar'),
         'nameservers'   => ranshosting_get_meta($p->ID, 'nameservers'),
-        'cost'          => ranshosting_service_cost($p->ID),
+        'cost'          => $cost,
         'subServices'   => array_map(function ($item) use ($types, $cycles) {
             return [
                 'type' => $item['type'],
@@ -147,9 +159,9 @@ foreach ($service_posts as $p) {
                 'cost' => $item['cost'],
             ];
         }, $items),
-        'paid'          => (float) ranshosting_get_meta($p->ID, 'paid', 0),
+        'paid'          => $paid,
         'currency'      => ranshosting_get_meta($p->ID, 'currency', '৳'),
-        'paymentStatus' => ranshosting_get_meta($p->ID, 'payment_status', 'Unpaid'),
+        'paymentStatus' => $payment_status,
         'invoiceNo'     => ranshosting_get_meta($p->ID, 'invoice_no', 'INV-' . $p->ID),
         'paymentLink'   => ranshosting_get_meta($p->ID, 'payment_link'),
         'demo'          => (bool) ranshosting_get_meta($p->ID, 'demo'),
@@ -164,6 +176,7 @@ foreach ($service_posts as $p) {
 
 $config = [
     'data'        => $services,
+    'invoiceLogo' => esc_url_raw($rh_logo, ['http', 'https']),
     'payInst'     => $pay_instructions,
     'home'        => home_url('/'),
     'editor'      => $is_editor,
@@ -478,12 +491,14 @@ function rhServiceCard(r, open) {
       <div class="rh-row-id">
         <div class="rh-domain">
           <a href="https://${rhEsc(r.domain)}" target="_blank" rel="noopener">${rhEsc(r.domain)}</a>
+          ${r.terminated ? '<span class="rh-badge rh-badge-bad">Terminated</span>' : ''}
           ${r.demo ? '<span class="rh-badge rh-badge-demo">Demo</span>' : ''}
         </div>
         <div class="rh-meta">
           <span class="rh-type">${rhEsc(r.typeLabel)}</span>
           ${r.plan ? `<span>${rhEsc(r.plan)}</span>` : ''}
         </div>
+        ${r.terminationDate ? `<p class="rh-muted">${rhTerminationNotice(r)}</p>` : ''}
         <div class="rh-owner-line">${rhEsc(r.owner)}${r.clientEmail ? ` <span>${rhEsc(r.clientEmail)}</span>` : ''}</div>
       </div>
 
@@ -528,7 +543,7 @@ function rhServiceCard(r, open) {
 
         <div class="rh-cell">
           <h4>Logins (${logins.length})</h4>
-          ${logins.length ? logins.map((l, i) => rhCredBlock(l, r.id + '_' + i)).join('') : '<span class="rh-muted">No logins on file for this service.</span>'}
+          ${r.loginsLocked ? '<p class="rh-muted">Portal login details are hidden starting 45 days before expiry. Contact support for access.</p>' : logins.length ? logins.map((l, i) => rhCredBlock(l, r.id + '_' + i)).join('') : '<span class="rh-muted">No logins on file for this service.</span>'}
         </div>
 
         <div class="rh-cell">
@@ -802,6 +817,13 @@ function rhSetOpen(id, open) {
 
 /* ---------- Invoice ---------- */
 let rhLastFocus = null;
+function rhTerminationNotice(r) {
+  if (!r.terminationDate) return '';
+  return r.terminated
+    ? `Marked terminated on ${rhEsc(r.terminationDate)} because the invoice was 30 days overdue. Contact support about reinstatement.`
+    : `If the invoice remains unpaid, this service will be marked terminated on ${rhEsc(r.terminationDate)}.`;
+}
+
 function rhBundleDetails(r, balance) {
   return `<section class="rh-bundle" aria-labelledby="rh-bundle-${r.id}">
     <h4 id="rh-bundle-${r.id}">Sub-services (${r.subServices.length})</h4>
@@ -839,7 +861,7 @@ function rhOpenInvoice(id) {
   document.getElementById('rh-invoice-print').innerHTML = `
     <div class="rh-inv-top">
       <div class="rh-inv-brand">
-        <div class="rh-inv-badge">R</div>
+        ${RH.invoiceLogo ? `<img class="rh-inv-logo" src="${rhEsc(RH.invoiceLogo)}" alt="RansTech Digital">` : '<div class="rh-inv-badge">R</div>'}
         <div><div class="rh-inv-title">RansHosting</div><div class="rh-inv-sub">by RansTech Digital, ranstechdigital.com</div></div>
       </div>
       <div class="rh-inv-meta">
@@ -849,6 +871,7 @@ function rhOpenInvoice(id) {
         <span class="rh-stamp ${rhEsc(st)}">${rhEsc(String(r.paymentStatus || 'Unpaid').toUpperCase())}</span>
       </div>
     </div>
+    ${r.terminationDate ? `<p class="rh-inv-policy">${rhTerminationNotice(r)}</p>` : ''}
     <div class="rh-inv-cols">
       <div><div class="rh-inv-label">Billed to</div><strong>${rhEsc(r.owner)}</strong><br/>${rhEsc(r.clientEmail || '')}${r.clientPhone ? '<br/>' + rhEsc(r.clientPhone) : ''}</div>
       <div><div class="rh-inv-label">From</div><strong>RansTech Digital</strong><br/>${rhEsc(RH.contact)}<br/>WhatsApp ${rhEsc(RH.waDisplay)}</div>
