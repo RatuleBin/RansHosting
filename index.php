@@ -268,8 +268,6 @@ $config = [
       <?php endif; ?>
       <?php if ($account_client): ?>
         <a class="rh-btn rh-btn-ghost" href="<?php echo esc_url(wp_logout_url(home_url('/'))); ?>">Sign out</a>
-      <?php elseif (!$is_editor): ?>
-        <a class="rh-btn rh-btn-ghost" href="<?php echo esc_url(wp_login_url(home_url('/'))); ?>">Sign in</a>
       <?php endif; ?>
     </div>
   </section>
@@ -294,7 +292,7 @@ $config = [
 
   <?php if (!$show_creds): ?>
     <div class="rh-notice">
-      <?php echo $key_ok ? 'Logins are kept private on this page. Message support and we’ll share yours securely.' : 'Login details are hidden in this view. Sign in to your linked account or contact support for access.'; ?>
+      <?php echo $key_ok ? 'Logins are kept private on this page. Message support and we’ll share yours securely.' : 'Login details are hidden in this view. Contact support for access.'; ?>
     </div>
   <?php endif; ?>
 
