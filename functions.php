@@ -264,7 +264,7 @@ function ranshosting_admin_css() {
       .rh-sub-service { min-inline-size: 0; background: #fff; }
       .rh-sub-service legend { font-weight: 600; padding: 0 .4em; }
       .rh-sub-service > .rh-admin-field { margin-bottom: 10px; }
-      #rh-invoice-total { display: block; font-size: 1.25rem; font-weight: 700; line-height: 30px; }
+      #rh-invoice-total, #rh-invoice-balance { display: block; font-size: 1.25rem; font-weight: 700; line-height: 30px; }
       .rh-admin-field label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
       .rh-admin-field input, .rh-admin-field select, .rh-admin-field textarea { width: 100%; }
       .rh-login { background: #fff; border: 1px solid #cbd5e1; border-left: 4px solid #508777; border-radius: 6px; padding: 10px; margin-bottom: 10px; }
@@ -630,6 +630,11 @@ function ranshosting_render_meta_box($post) {
         <div class="rh-admin-field" id="rh-standalone-cost"><label>Service Cost (per term)<input type="number" step="0.01" min="0" name="rh_cost" value="<?php echo esc_attr($m['cost']); ?>" /></label></div>
         <div class="rh-admin-field"><label for="rh-invoice-total">Invoice total</label><output id="rh-invoice-total" aria-live="polite"><?php echo esc_html(number_format_i18n(ranshosting_service_cost($post->ID), 2)); ?></output></div>
         <div class="rh-admin-field"><label>Amount paid so far (for Partial)</label><input type="number" step="0.01" min="0" name="rh_paid" value="<?php echo esc_attr($m['paid']); ?>" /></div>
+        <?php
+        $invoice_cost = ranshosting_service_cost($post->ID);
+        $invoice_paid = $m['payment_status'] === 'Paid' ? $invoice_cost : ($m['payment_status'] === 'Partial' ? (float) $m['paid'] : 0);
+        ?>
+        <div class="rh-admin-field"><label for="rh-invoice-balance">Remaining balance</label><output id="rh-invoice-balance" aria-live="polite"><?php echo esc_html(number_format_i18n(max(0, $invoice_cost - $invoice_paid), 2)); ?></output></div>
         <div class="rh-admin-field">
           <label>Currency</label>
           <select name="rh_currency">
@@ -659,6 +664,9 @@ function ranshosting_render_meta_box($post) {
       const cost = manual.querySelector('input');
       const currency = document.querySelector('[name="rh_currency"]');
       const total = document.getElementById('rh-invoice-total');
+      const balance = document.getElementById('rh-invoice-balance');
+      const status = document.querySelector('[name="rh_payment_status"]');
+      const paid = document.querySelector('[name="rh_paid"]');
       const empty = document.getElementById('rh-sub-service-empty');
       let index = list.children.length;
       function update() {
@@ -672,7 +680,10 @@ function ranshosting_render_meta_box($post) {
         cost.required = !inputs.length;
         add.disabled = inputs.length >= 40;
         const cents = (inputs.length ? inputs : [cost]).reduce((sum, input) => sum + Math.round((Number(input.value) || 0) * 100), 0);
-        total.value = currency.value + ' ' + (cents / 100).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        const paidCents = status.value === 'Paid' ? cents : status.value === 'Partial' ? Math.round(Math.max(0, Number(paid.value) || 0) * 100) : 0;
+        const money = amount => currency.value + ' ' + (amount / 100).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        total.value = money(cents);
+        balance.value = money(Math.max(0, cents - paidCents));
       }
       add.addEventListener('click', () => {
         if (list.children.length >= 40) return;
@@ -690,6 +701,8 @@ function ranshosting_render_meta_box($post) {
       list.addEventListener('input', update);
       cost.addEventListener('input', update);
       currency.addEventListener('change', update);
+      status.addEventListener('change', update);
+      paid.addEventListener('input', update);
       update();
     })();
     </script>
