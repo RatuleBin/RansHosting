@@ -33,6 +33,10 @@ function ranshosting_service_types() {
         'vps'         => __('VPS / cloud server', 'ranshosting'),
     ];
 }
+function ranshosting_bdt_currencies() {
+    return ['$' => 'USD', 'CA$' => 'CAD', '€' => 'EUR', '£' => 'GBP'];
+}
+
 function ranshosting_billing_cycles() {
     return [
         'monthly'   => ['label' => __('1 month', 'ranshosting'),   'months' => 1],
@@ -1203,6 +1207,16 @@ function ranshosting_render_admin_settings_page() {
     if (!current_user_can('manage_options')) return;
 
     if (isset($_POST['rh_save_settings']) && check_admin_referer('rh_settings_nonce')) {
+        if (isset($_POST['rh_bdt_rates']) && is_array($_POST['rh_bdt_rates'])) {
+            $rates = [];
+            foreach (ranshosting_bdt_currencies() as $code) {
+                $raw = $_POST['rh_bdt_rates'][$code] ?? '';
+                if (!is_string($raw)) continue;
+                $raw = trim(wp_unslash($raw));
+                if (preg_match('/^[0-9]{1,8}(?:\.[0-9]{1,6})?$/D', $raw) && (float) $raw > 0) $rates[$code] = (float) $raw;
+            }
+            update_option('rh_bdt_rates', $rates);
+        }
         update_option('rh_payment_instructions', sanitize_textarea_field(wp_unslash($_POST['rh_payment_instructions'] ?? '')));
         update_option('rh_auto_cron_enabled', isset($_POST['rh_auto_cron_enabled']) ? '1' : '0');
         update_option('rh_public_credentials', isset($_POST['rh_public_credentials']) ? '1' : '0');
@@ -1299,6 +1313,16 @@ function ranshosting_render_admin_settings_page() {
           <tr>
             <th>Invoice payment instructions</th>
             <td><textarea name="rh_payment_instructions" rows="4" class="large-text"><?php echo esc_textarea($pay_inst); ?></textarea></td>
+          </tr>
+          <tr>
+            <th scope="row"><?php esc_html_e('Outstanding panel: BDT exchange rates', 'ranshosting'); ?></th>
+            <td>
+              <p class="description"><?php esc_html_e('Enter BDT per 1 unit of each currency. These rates are for the dashboard estimate only and do not change invoices or payments.', 'ranshosting'); ?></p>
+              <?php $rates = (array) get_option('rh_bdt_rates', []); ?>
+              <?php foreach (ranshosting_bdt_currencies() as $code) : ?>
+                <p><label>1 <?php echo esc_html($code); ?> = <input type="number" min="0.000001" max="99999999.999999" step="0.000001" name="rh_bdt_rates[<?php echo esc_attr($code); ?>]" value="<?php echo esc_attr($rates[$code] ?? ''); ?>" /> BDT</label></p>
+              <?php endforeach; ?>
+            </td>
           </tr>
         </table>
         <p class="submit">

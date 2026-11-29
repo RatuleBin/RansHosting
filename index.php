@@ -203,6 +203,8 @@ if ($selected_client !== '' && $services) {
 
 $config = [
     'data'        => $services,
+    'bdtRates' => array_intersect_key((array) get_option('rh_bdt_rates', []), array_flip(ranshosting_bdt_currencies())),
+    'bdtCurrencies' => ranshosting_bdt_currencies(),
     'balanceInvoice' => $balance_invoice,
     'invoiceLogo' => esc_url_raw($rh_logo, ['http', 'https']),
     'payInst'     => $pay_instructions,
@@ -718,16 +720,33 @@ function rhGroupHead(owner, rs) {
 }
 
 /* ---------- Summary numbers ---------- */
+function rhOutstandingBdt(balances, rates, currencies) {
+  let total = 0;
+  let converted = false;
+  const missing = [];
+  for (const [currency, amount] of Object.entries(balances)) {
+    if (currency === '৳' || currency === 'BDT') { total += amount; continue; }
+    const code = Object.hasOwn(currencies, currency) ? currencies[currency] : currency;
+    const rate = Object.hasOwn(rates, code) ? Number(rates[code]) : 0;
+    if (!Number.isFinite(rate) || rate <= 0) { missing.push(code); continue; }
+    total += amount * rate;
+    converted = true;
+  }
+  return { total, converted, missing };
+}
+
 function rhRenderStats(base) {
   const expiring = base.filter(x => x.daysLeft >= 0 && x.daysLeft <= 45);
   const expired = base.filter(x => x.daysLeft < 0);
   const mailboxes = base.reduce((a, x) => a + (x.emails ? x.emails.length : 0), 0);
   const owing = base.filter(x => rhBalance(x) > 0);
-  const byCur = {}, billed = {};
+  const byCur = Object.create(null), billed = Object.create(null);
   base.forEach(x => { billed[x.currency] = (billed[x.currency] || 0) + x.cost; });
   owing.forEach(x => { byCur[x.currency] = (byCur[x.currency] || 0) + rhBalance(x); });
   const curs = Object.keys(billed);
-  const dueText = Object.keys(byCur).length ? Object.keys(byCur).map(c => rhMoney(c, byCur[c])).join(' + ') : 'Nothing';
+  const bdt = rhOutstandingBdt(byCur, RH.bdtRates, RH.bdtCurrencies);
+  const dueText = rhMoney('৳', bdt.total);
+  const rateNote = bdt.missing.length ? `Incomplete subtotal — missing BDT rates: ${bdt.missing.join(', ')}` : bdt.converted ? 'Estimated using saved exchange rates' : '';
   const next = expiring.slice().sort((a, b) => a.daysLeft - b.daysLeft)[0];
   let paidBar = '';
   if (curs.length === 1 && billed[curs[0]] > 0) {
@@ -740,7 +759,7 @@ function rhRenderStats(base) {
     <div class="rh-stat"><span class="rh-stat-ico">${rhIcon('server')}</span><div class="rh-stat-val">${base.length}</div><div class="rh-stat-label">Services</div><div class="rh-stat-sub">${rhPlural(mailboxes, 'mailbox')} included</div></div>
     <div class="rh-stat is-warn"><span class="rh-stat-ico">${rhIcon('clock')}</span><div class="rh-stat-val">${expiring.length}</div><div class="rh-stat-label">Ending within 45 days</div><div class="rh-stat-sub">${next ? rhEsc(next.domain) + ' is next, ' + rhDaysPlain(next.daysLeft) : 'Nothing due soon'}</div></div>
     <div class="rh-stat is-bad"><span class="rh-stat-ico">${rhIcon('alert')}</span><div class="rh-stat-val">${expired.length}</div><div class="rh-stat-label">Expired</div><div class="rh-stat-sub">${expired.length ? 'Renew to bring them back online' : 'All services are current'}</div></div>
-    <div class="rh-stat is-money"><span class="rh-stat-ico">${rhIcon('wallet')}</span><div class="rh-stat-val rh-stat-money">${rhEsc(dueText)}</div><div class="rh-stat-label">Outstanding</div>${paidBar || `<div class="rh-stat-sub">${rhPlural(owing.length, 'unpaid invoice')}</div>`}</div>`;
+    <div class="rh-stat is-money"><span class="rh-stat-ico">${rhIcon('wallet')}</span><div class="rh-stat-val rh-stat-money">${rhEsc(dueText)}</div><div class="rh-stat-label">Outstanding (BDT)</div>${rateNote ? `<div class="rh-stat-sub">${rhEsc(rateNote)}</div>` : ''}${!rateNote && paidBar || `<div class="rh-stat-sub">${rhPlural(owing.length, 'unpaid invoice')}</div>`}</div>`;
 }
 
 /* ---------- Needs attention ---------- */
