@@ -650,6 +650,7 @@ function ranshosting_render_meta_box($post) {
           <select name="rh_currency">
             <option value="৳" <?php selected($m['currency'], '৳'); ?>>BDT (৳)</option>
             <option value="$" <?php selected($m['currency'], '$'); ?>>USD ($)</option>
+            <option value="CA$" <?php selected($m['currency'], 'CA$'); ?>>CAD (CA$)</option>
             <option value="€" <?php selected($m['currency'], '€'); ?>>EUR (€)</option>
             <option value="£" <?php selected($m['currency'], '£'); ?>>GBP (£)</option>
           </select>
