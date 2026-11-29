@@ -37,6 +37,39 @@ function ranshosting_bdt_currencies() {
     return ['$' => 'USD', 'CA$' => 'CAD', '€' => 'EUR', '£' => 'GBP'];
 }
 
+/** Refresh the display-only exchange rates without sending client data to the provider. */
+function ranshosting_refresh_bdt_rates() {
+    $response = wp_remote_get('https://open.er-api.com/v6/latest/BDT', ['timeout' => 8, 'redirection' => 0]);
+    if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) return false;
+    $data = json_decode(wp_remote_retrieve_body($response), true);
+    if (($data['result'] ?? '') !== 'success' || ($data['base_code'] ?? '') !== 'BDT') return false;
+    $as_of = (int) ($data['time_last_update_unix'] ?? 0);
+    if ($as_of <= 0 || $as_of > time() + HOUR_IN_SECONDS) return false;
+    $rates = [];
+    foreach (ranshosting_bdt_currencies() as $code) {
+        $rate = $data['rates'][$code] ?? null;
+        if (!is_numeric($rate) || !is_finite((float) $rate) || (float) $rate <= 0) return false;
+        $inverse = 1 / (float) $rate;
+        if (!is_finite($inverse)) return false;
+        $rates[$code] = $inverse;
+    }
+    $previous = get_option('rh_bdt_auto_rates', []);
+    if ($as_of >= (int) ($previous['as_of'] ?? 0)) {
+        update_option('rh_bdt_auto_rates', ['as_of' => $as_of, 'rates' => $rates], false);
+    }
+    return true;
+}
+
+add_action('ranshosting_daily_bdt_rates', 'ranshosting_refresh_bdt_rates');
+add_action('init', function () {
+    if (!wp_next_scheduled('ranshosting_daily_bdt_rates')) {
+        wp_schedule_event(time(), 'daily', 'ranshosting_daily_bdt_rates');
+    }
+});
+add_action('switch_theme', function () {
+    wp_clear_scheduled_hook('ranshosting_daily_bdt_rates');
+});
+
 function ranshosting_billing_cycles() {
     return [
         'monthly'   => ['label' => __('1 month', 'ranshosting'),   'months' => 1],
@@ -1233,6 +1266,12 @@ function ranshosting_render_admin_settings_page() {
         $n = ranshosting_seed_demo_services();
         echo '<div class="notice notice-success"><p>' . esc_html("Loaded {$n} demo hosting service(s).") . '</p></div>';
     }
+    if (isset($_POST['rh_refresh_bdt_rates']) && check_admin_referer('rh_settings_nonce')) {
+        $ok = ranshosting_refresh_bdt_rates();
+        echo '<div class="notice ' . ($ok ? 'notice-success' : 'notice-error') . '"><p>' . esc_html($ok
+            ? __('Automatic exchange rates refreshed.', 'ranshosting')
+            : __('Could not refresh exchange rates. The dashboard will keep using the last available rates or manual fallbacks.', 'ranshosting')) . '</p></div>';
+    }
     if (isset($_POST['rh_remove_demo']) && check_admin_referer('rh_settings_nonce')) {
         $n = ranshosting_remove_demo_services();
         echo '<div class="notice notice-success"><p>' . esc_html("Removed {$n} demo hosting service(s).") . '</p></div>';
@@ -1317,7 +1356,11 @@ function ranshosting_render_admin_settings_page() {
           <tr>
             <th scope="row"><?php esc_html_e('Outstanding panel: BDT exchange rates', 'ranshosting'); ?></th>
             <td>
-              <p class="description"><?php esc_html_e('Enter BDT per 1 unit of each currency. These rates are for the dashboard estimate only and do not change invoices or payments.', 'ranshosting'); ?></p>
+              <p class="description"><?php esc_html_e('Rates refresh automatically once a day. Optional fallback rates below are only used before automatic rates are available. Enter BDT per 1 unit. This does not change invoices or payments.', 'ranshosting'); ?></p>
+              <?php $auto = get_option('rh_bdt_auto_rates', []); ?>
+              <p><?php echo esc_html(!empty($auto['as_of']) ? sprintf(__('Rates as of %s', 'ranshosting'), wp_date(get_option('date_format'), $auto['as_of'])) : __('Waiting for the first automatic refresh.', 'ranshosting')); ?>
+                <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates by ExchangeRate-API</a></p>
+              <p><button type="submit" name="rh_refresh_bdt_rates" class="button" formnovalidate><?php esc_html_e('Refresh exchange rates now', 'ranshosting'); ?></button></p>
               <?php $rates = (array) get_option('rh_bdt_rates', []); ?>
               <?php foreach (ranshosting_bdt_currencies() as $code) : ?>
                 <p><label>1 <?php echo esc_html($code); ?> = <input type="number" min="0.000001" max="99999999.999999" step="0.000001" name="rh_bdt_rates[<?php echo esc_attr($code); ?>]" value="<?php echo esc_attr($rates[$code] ?? ''); ?>" /> BDT</label></p>
