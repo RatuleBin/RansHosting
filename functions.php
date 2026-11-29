@@ -502,6 +502,13 @@ function ranshosting_service_cost($post_id) {
     return $items ? round(array_sum(array_column($items, 'cost')), 2) : (float) ranshosting_get_meta($post_id, 'cost', 0);
 }
 
+function ranshosting_balance_due($cost, $paid, $status) {
+    if ($status === 'Paid') return 0;
+    $total_cents = round(max(0, (float) $cost) * 100);
+    $paid_cents = $status === 'Partial' ? round(max(0, (float) $paid) * 100) : 0;
+    return max(0, $total_cents - $paid_cents) / 100;
+}
+
 function ranshosting_render_sub_service_row($index, $item = []) {
     $prefix = 'rh_sub_services[' . $index . ']';
     ?>
@@ -679,9 +686,9 @@ function ranshosting_render_meta_box($post) {
         <div class="rh-admin-field"><label>Amount paid so far (for Partial)</label><input type="number" step="0.01" min="0" name="rh_paid" value="<?php echo esc_attr($m['paid']); ?>" /></div>
         <?php
         $invoice_cost = ranshosting_service_cost($post->ID);
-        $invoice_paid = $m['payment_status'] === 'Paid' ? $invoice_cost : ($m['payment_status'] === 'Partial' ? (float) $m['paid'] : 0);
+        $invoice_balance = ranshosting_balance_due($invoice_cost, $m['paid'], $m['payment_status']);
         ?>
-        <div class="rh-admin-field"><label for="rh-invoice-balance">Remaining balance</label><output id="rh-invoice-balance" aria-live="polite"><?php echo esc_html(number_format_i18n(max(0, $invoice_cost - $invoice_paid), 2)); ?></output></div>
+        <div class="rh-admin-field"><label for="rh-invoice-balance">Remaining balance</label><output id="rh-invoice-balance" aria-live="polite"><?php echo esc_html(number_format_i18n($invoice_balance, 2)); ?></output></div>
         <div class="rh-admin-field">
           <label>Currency</label>
           <select name="rh_currency">
@@ -1063,9 +1070,10 @@ add_action('manage_rans_client_posts_custom_column', function ($col, $post_id) {
         case 'rh_owed':
             $owed = [];
             foreach ($svc as $s) {
-                $st = ranshosting_get_meta($s->ID, 'payment_status', 'Unpaid'); if ($st === 'Paid') continue;
+                $st = ranshosting_get_meta($s->ID, 'payment_status', 'Unpaid');
                 $cost = ranshosting_service_cost($s->ID); $paid = (float) ranshosting_get_meta($s->ID, 'paid', 0);
-                $due = $st === 'Partial' && $paid > 0 ? max(0, $cost - $paid) : $cost;
+                $due = ranshosting_balance_due($cost, $paid, $st);
+                if ($due <= 0) continue;
                 $c = ranshosting_get_meta($s->ID, 'currency', '৳'); $owed[$c] = ($owed[$c] ?? 0) + $due;
             }
             if (!$owed) { echo '—'; break; }
@@ -1452,7 +1460,7 @@ function ranshosting_send_reminder($post_id, $stage, $item = null) {
     $cost      = ranshosting_service_cost($post_id);
     $paid      = (float) ranshosting_get_meta($post_id, 'paid', 0);
     $status    = ranshosting_get_meta($post_id, 'payment_status', 'Unpaid');
-    $due       = $status === 'Partial' && $paid > 0 ? max(0, $cost - $paid) : $cost;
+    $due       = ranshosting_balance_due($cost, $paid, $status);
     $amount    = $cur . number_format_i18n($due, $due == floor($due) ? 0 : 2);
     $pay_link  = ranshosting_get_meta($post_id, 'payment_link', home_url('/'));
     $plan      = ranshosting_get_meta($post_id, 'plan');
@@ -1473,9 +1481,11 @@ function ranshosting_send_reminder($post_id, $stage, $item = null) {
     }
 
     $body  = "Hello {$owner},\n\n{$line}\n\n";
-    $body .= ($item ? "Bundle balance due: {$amount}\n" : "Amount due: {$amount}\n");
-    $body .= "Pay online: {$pay_link}\n";
-    if ($pay_inst) $body .= "\nOther ways to pay:\n{$pay_inst}\n";
+    if ($due > 0) {
+        $body .= ($item ? "Bundle balance due: {$amount}\n" : "Amount due: {$amount}\n");
+        $body .= "Pay online: {$pay_link}\n";
+        if ($pay_inst) $body .= "\nOther ways to pay:\n{$pay_inst}\n";
+    }
     $body .= "\nQuestions? Message us on WhatsApp: " . ranshosting_wa_display() . "\n\nRegards,\nRansHosting by RansTech Digital";
 
     $headers = [];

@@ -105,7 +105,7 @@ foreach ($service_posts as $p) {
     $cost = ranshosting_service_cost($p->ID);
     $paid = (float) ranshosting_get_meta($p->ID, 'paid', 0);
     $payment_status = ranshosting_get_meta($p->ID, 'payment_status', 'Unpaid');
-    $balance = $payment_status === 'Paid' ? 0 : ($payment_status === 'Partial' ? max(0, $cost - max(0, $paid)) : $cost);
+    $balance = ranshosting_balance_due($cost, $paid, $payment_status);
     $terminated = $has_end && $days_left <= -30 && $balance > 0;
     $termination_date = $has_end && $balance > 0 ? gmdate('Y-m-d', strtotime($end_date . ' +30 days UTC')) : '';
     $logins_locked = !$is_editor && $has_end && $days_left <= 45;
@@ -153,6 +153,7 @@ foreach ($service_posts as $p) {
         'registrar'     => ranshosting_get_meta($p->ID, 'registrar'),
         'nameservers'   => ranshosting_get_meta($p->ID, 'nameservers'),
         'cost'          => $cost,
+        'balanceDue'    => $balance,
         'subServices'   => array_map(function ($item) use ($types, $cycles) {
             return [
                 'type' => $item['type'],
@@ -187,8 +188,7 @@ if ($selected_client !== '' && $services) {
     $client_id = count($client_ids) === 1 ? reset($client_ids) : 0;
     $client = $client_id ? get_post($client_id) : null;
     $due_services = array_filter($services, function ($service) {
-        return !$service['demo'] && $service['paymentStatus'] !== 'Paid'
-            && $service['cost'] > ($service['paymentStatus'] === 'Partial' ? max(0, $service['paid']) : 0);
+        return !$service['demo'] && $service['balanceDue'] > 0;
     });
     if ($due_services && $client && $client->post_type === 'rans_client' && $client->post_title === $selected_client) {
         $balance_invoice = [
@@ -430,7 +430,7 @@ const RH_DATA = RH.data;
 const rhEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const rhStatusKey = (d) => d < 0 ? 'expired' : (d <= 45 ? 'expiring' : 'active');
 const rhMoney = (cur, n) => cur + Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
-const rhBalance = (r) => r.paymentStatus === 'Paid' ? 0 : (r.paymentStatus === 'Partial' && r.paid > 0 ? Math.max(0, Math.round(r.cost * 100) - Math.round(r.paid * 100)) / 100 : r.cost);
+const rhBalance = (r) => r.balanceDue;
 const rhPlural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 const rhDaysUntil = (dateStr) => {
   const t = Date.parse(dateStr + 'T00:00:00Z'); if (!t) return null;
@@ -643,7 +643,7 @@ function rhReminderMailto(r) {
   const subject = `Renewal reminder: ${r.domain}`;
   const body = `Hello ${r.owner},\n\nYour service for ${r.domain}${r.plan ? ' (' + r.plan + ')' : ''} ${rhDaysPlain(r.daysLeft)} (term ends ${r.endDate}).\n`
     + (bal > 0 ? `Amount due: ${rhMoney(r.currency, bal)}\n` : '')
-    + (r.paymentLink ? `Pay online: ${r.paymentLink}\n` : '')
+    + (bal > 0 && r.paymentLink ? `Pay online: ${r.paymentLink}\n` : '')
     + `\nQuestions? WhatsApp ${RH.waDisplay}.\n\nRegards,\nRansHosting by RansTech Digital`;
   return 'mailto:' + encodeURIComponent(r.clientEmail).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
 }
@@ -674,7 +674,7 @@ function rhBase() {
     return [r.domain, r.owner, r.clientEmail, r.serverIp, r.registrar, r.plan, r.typeLabel, r.invoiceNo, ...(r.emails || []), ...r.subServices.flatMap(item => [item.label, item.name, item.emails, item.notes]), ...(r.logins || []).map(l => l.label)].join(' ').toLowerCase().includes(q);
   });
 }
-const rhTabMatch = (r, tab) => tab === 'all' || (tab === 'unpaid' ? r.paymentStatus !== 'Paid' : rhStatusKey(r.daysLeft) === tab);
+const rhTabMatch = (r, tab) => tab === 'all' || (tab === 'unpaid' ? rhBalance(r) > 0 : rhStatusKey(r.daysLeft) === tab);
 
 function rhSort(list) {
   const mode = $('rh-sort').value;
@@ -836,7 +836,7 @@ function rhRenderTimeline(base) {
 function rhRender() {
   const base = rhBase();
   const counts = { all: base.length, active: 0, expiring: 0, expired: 0, unpaid: 0 };
-  base.forEach(r => { counts[rhStatusKey(r.daysLeft)]++; if (r.paymentStatus !== 'Paid') counts.unpaid++; });
+  base.forEach(r => { counts[rhStatusKey(r.daysLeft)]++; if (rhBalance(r) > 0) counts.unpaid++; });
   document.querySelectorAll('[data-count]').forEach(s => { s.textContent = counts[s.dataset.count]; });
   document.querySelectorAll('.rh-tab').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === rhState.tab ? 'true' : 'false'));
 
@@ -964,7 +964,7 @@ function rhOpenInvoice(id, opener) {
   const st = String(r.paymentStatus || 'Unpaid').toLowerCase();
   const issued = new Date().toISOString().slice(0, 10);
   const bal = rhBalance(r);
-  const due = r.daysLeft < 0 ? 'Due now' : (r.endDate || '');
+  const due = r.endDate || 'Not set';
   document.getElementById('rh-invoice-print').innerHTML = `
     <div class="rh-inv-top">
       <div class="rh-inv-brand">
@@ -1187,7 +1187,7 @@ document.addEventListener('click', (ev) => {
   if (t.dataset.renew) {
     const r = RH_DATA.find(x => x.id === Number(t.dataset.renew));
     if (!r) return;
-    document.getElementById('rh-wa-msg').value = `Hello RansHosting, I would like to renew ${r.domain}${r.plan ? ' (' + r.plan + ')' : ''}. Term ends ${r.endDate}. Amount: ${rhMoney(r.currency, r.cost)}.`;
+    document.getElementById('rh-wa-msg').value = `Hello RansHosting, I would like to renew ${r.domain}${r.plan ? ' (' + r.plan + ')' : ''}. Term ends ${r.endDate || 'not set'}.${rhBalance(r) > 0 ? ` Current balance due: ${rhMoney(r.currency, rhBalance(r))}.` : ''}`;
     return rhToggleWa(true, t);
   }
   if (t.dataset.tab) { rhState.tab = t.dataset.tab; return rhRender(); }
