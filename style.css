@@ -560,3 +560,31 @@ a:hover { text-decoration: underline; }
 
 .rh-inv-logo { display: block; width: auto; height: auto; max-width: 140px; max-height: 52px; object-fit: contain; }
 .rh-inv-policy { padding: .65rem .8rem; margin: .75rem 0; background: #fff5e4; color: #66420e; border-radius: 8px; }
+
+/* Client dashboard hierarchy and billing shortcut. */
+.rh-hero-copy { min-width: 0; }
+.rh-eyebrow { color: var(--link); font-size: .74rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
+.rh-hero .rh-eyebrow { margin-bottom: .45rem; }
+.rh-hero-actions { max-width: 28rem; }
+.rh-billing-callout {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .9rem 1.5rem;
+  margin-bottom: 1.5rem; padding: clamp(1rem, 3vw, 1.5rem); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); background: var(--bg-input);
+}
+.rh-billing-callout h2, .rh-section-title { font-size: clamp(1.2rem, 2vw, 1.45rem); line-height: 1.3; letter-spacing: -.015em; }
+.rh-billing-callout h2 { margin-top: .2rem; }
+.rh-billing-callout p:not(.rh-eyebrow), .rh-section-heading p { color: var(--text-muted); font-size: .9rem; }
+.rh-billing-callout p:not(.rh-eyebrow) { margin-top: .3rem; }
+.rh-section-title { margin-bottom: .55rem; }
+.rh-section-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: .65rem 1rem; margin: 1.5rem 0 .45rem; scroll-margin-top: 1rem; }
+.rh-section-heading .rh-section-title { margin-bottom: .2rem; }
+.rh-section-heading .rh-result-count { padding: .2rem .65rem; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); font-weight: 650; }
+.rh-result-count:empty { display: none; }
+@media (max-width: 540px) {
+  .rh-billing-callout .rh-btn { width: 100%; }
+  .rh-hero-actions .rh-btn { white-space: normal; text-align: center; }
+  .rh-controls input, .rh-controls select { font-size: 1rem; }
+}
+@media print {
+  .rh-billing-callout, .rh-result-count { display: none; }
+}

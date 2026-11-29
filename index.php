@@ -235,6 +235,7 @@ $config = [
           <span class="rh-brand-text"><span class="rh-brand-name">RansHosting</span><span class="rh-brand-by">by RansTech Digital</span></span>
         <?php endif; ?>
       </div>
+      <p class="rh-eyebrow">Client portal</p>
       <h1>
         <?php if ($selected_client !== ''): ?>
           Hello, <span class="rh-grad"><?php echo esc_html(ranshosting_display_title($selected_client)); ?></span>
@@ -246,15 +247,13 @@ $config = [
         <?php if ($selected_client !== ''): ?>
           Your services, renewal dates, invoices and logins in one place. Need a change? Message us and we’ll sort it out.
         <?php else: ?>
-          Every client’s term, technical health, mailboxes, access and invoices. Reminders go out from 45 days to 24 hours before a term ends.
+          Find your services, check renewal dates, and manage invoices from one dashboard.
         <?php endif; ?>
       </p>
     </div>
     <div class="rh-hero-actions">
-      <?php if ($balance_invoice): ?>
-        <button type="button" class="rh-btn rh-btn-primary" data-act="balance-invoice">View outstanding invoice</button>
-      <?php endif; ?>
-      <button type="button" class="rh-btn <?php echo $balance_invoice ? 'rh-btn-outline' : 'rh-btn-primary'; ?>" onclick="rhToggleWa(true, this)">Talk to support</button>
+      <a class="rh-btn rh-btn-primary" href="#rh-services">Browse services</a>
+      <button type="button" class="rh-btn rh-btn-outline" onclick="rhToggleWa(true, this)">Talk to support</button>
       <a class="rh-btn rh-btn-outline" href="https://calendly.com/ranstechdigital/est" target="_blank" rel="noopener">Book a meeting</a>
       <?php if ($selected_client !== '' && $is_editor): ?>
         <a class="rh-btn rh-btn-ghost" href="<?php echo esc_url(home_url('/')); ?>">All clients</a>
@@ -267,7 +266,19 @@ $config = [
     </div>
   </section>
 
-  <section class="rh-stats" id="rh-stats" aria-label="Summary"></section>
+  <?php if ($balance_invoice): ?>
+    <section class="rh-billing-callout" aria-labelledby="rh-billing-heading">
+      <div>
+        <p class="rh-eyebrow">Billing</p>
+        <h2 id="rh-billing-heading">Your outstanding invoice</h2>
+        <p>Review unpaid balances and payment instructions in one place.</p>
+      </div>
+      <button type="button" class="rh-btn rh-btn-primary" data-act="balance-invoice">View outstanding invoice</button>
+    </section>
+  <?php endif; ?>
+
+  <h2 class="rh-section-title" id="rh-overview-heading">Overview</h2>
+  <section class="rh-stats" id="rh-stats" aria-labelledby="rh-overview-heading"></section>
 
   <section class="rh-attn" id="rh-attn" aria-label="Needs attention" hidden></section>
 
@@ -275,25 +286,29 @@ $config = [
 
   <?php if (!$show_creds): ?>
     <div class="rh-notice">
-      <?php echo $key_ok ? 'Logins are kept private on this page. Message support and we’ll share yours securely.' : 'Usernames and passwords are hidden. Sign in as an administrator or editor to view them.'; ?>
+      <?php echo $key_ok ? 'Logins are kept private on this page. Message support and we’ll share yours securely.' : 'Login details are hidden in this view. Sign in to your linked account or contact support for access.'; ?>
     </div>
   <?php endif; ?>
 
+  <div class="rh-section-heading" id="rh-services">
+    <div><h2 class="rh-section-title" id="rh-services-heading">Services</h2><p>Find a service and expand it to see billing, renewals, and access details.</p></div>
+    <p class="rh-result-count" id="rh-result-count" role="status"></p>
+  </div>
   <div class="rh-toolbar" id="rh-toolbar">
     <section class="rh-controls" aria-label="Filters">
-      <label class="rh-search">
+      <div class="rh-search">
         <svg class="rh-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input type="search" id="rh-search" placeholder="Search domain, client, email, IP" aria-label="Search services" />
+        <input type="search" id="rh-search" placeholder="Search services, clients, or email" aria-label="Search services" />
         <kbd aria-hidden="true" id="rh-search-kbd">/</kbd>
         <button type="button" class="rh-search-clear" data-act="clear-search" aria-label="Clear search" hidden>
           <svg class="rh-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
-      </label>
+      </div>
       <?php if ($selected_client === ''): ?>
         <select id="rh-owner-filter" aria-label="Client">
           <option value="all">All clients</option>
           <?php foreach ($all_owners as $ow): ?>
-            <option value="<?php echo esc_attr($ow); ?>"><?php echo esc_html($ow); ?></option>
+            <option value="<?php echo esc_attr($ow); ?>"><?php echo esc_html(ranshosting_display_title($ow)); ?></option>
           <?php endforeach; ?>
         </select>
       <?php endif; ?>
@@ -360,7 +375,7 @@ $config = [
     </div>
   </div>
 
-  <section class="rh-list" id="rh-list" aria-live="polite"></section>
+  <section class="rh-list" id="rh-list" aria-labelledby="rh-services-heading"></section>
 </div>
 </main>
 
@@ -802,6 +817,9 @@ function rhRender() {
   rhRenderTimeline(base);
 
   const list = rhSort(base.filter(r => rhTabMatch(r, rhState.tab)));
+  const result = `${list.length} ${list.length === 1 ? 'service' : 'services'}`;
+  const counter = $('rh-result-count');
+  if (counter.textContent !== result) counter.textContent = result;
   const box = $('rh-list');
   const grouped = rhState.group && !RH.client;
   box.classList.toggle('is-compact', rhState.view === 'compact');
