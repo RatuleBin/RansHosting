@@ -1,0 +1,15 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync(require('node:path').join(__dirname, '../index.php'), 'utf8');
+const convert = vm.runInNewContext('(' + source.slice(source.indexOf('function rhOutstandingBdt'), source.indexOf('function rhRenderStats')).trim() + ')');
+const currencies = { '$': 'USD', 'CA$': 'CAD' };
+const complete = convert({ '৳': 500, '$': 10, 'CA$': 10 }, { USD: 120, CAD: 90 }, currencies);
+assert.equal(complete.total, 2600);
+assert.equal(complete.converted, true);
+assert.equal(complete.missing.length, 0);
+const incomplete = convert({ '৳': 500, 'CA$': 10 }, { CAD: 0 }, currencies);
+assert.equal(incomplete.total, 500);
+assert.equal(incomplete.missing.join(','), 'CAD');
+assert.equal(convert({}, {}, currencies).total, 0);
+console.log('Outstanding BDT checks passed');
