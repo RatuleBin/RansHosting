@@ -201,9 +201,15 @@ if ($selected_client !== '' && $services) {
     }
 }
 
+$bdt_auto = get_option('rh_bdt_auto_rates', []);
+$bdt_rate_date = (int) ($bdt_auto['as_of'] ?? 0);
+$bdt_rates = array_replace((array) get_option('rh_bdt_rates', []), (array) ($bdt_auto['rates'] ?? []));
+
 $config = [
     'data'        => $services,
-    'bdtRates' => array_intersect_key((array) get_option('rh_bdt_rates', []), array_flip(ranshosting_bdt_currencies())),
+    'bdtRates' => array_intersect_key($bdt_rates, array_flip(ranshosting_bdt_currencies())),
+    'bdtRateDate' => $bdt_rate_date ? wp_date(get_option('date_format'), $bdt_rate_date) : '',
+    'bdtRatesStale' => $bdt_rate_date && time() - $bdt_rate_date > 2 * DAY_IN_SECONDS,
     'bdtCurrencies' => ranshosting_bdt_currencies(),
     'balanceInvoice' => $balance_invoice,
     'invoiceLogo' => esc_url_raw($rh_logo, ['http', 'https']),
@@ -746,7 +752,7 @@ function rhRenderStats(base) {
   const curs = Object.keys(billed);
   const bdt = rhOutstandingBdt(byCur, RH.bdtRates, RH.bdtCurrencies);
   const dueText = rhMoney('৳', bdt.total);
-  const rateNote = bdt.missing.length ? `Incomplete subtotal — missing BDT rates: ${bdt.missing.join(', ')}` : bdt.converted ? 'Estimated using saved exchange rates' : '';
+  const rateNote = bdt.missing.length ? `Incomplete subtotal — missing BDT rates: ${bdt.missing.join(', ')}` : bdt.converted ? (RH.bdtRateDate ? `${RH.bdtRatesStale ? 'Rates may be stale' : 'Estimated conversion'} · ${RH.bdtRateDate}` : 'Estimated using fallback rates') : '';
   const next = expiring.slice().sort((a, b) => a.daysLeft - b.daysLeft)[0];
   let paidBar = '';
   if (curs.length === 1 && billed[curs[0]] > 0) {
@@ -759,7 +765,7 @@ function rhRenderStats(base) {
     <div class="rh-stat"><span class="rh-stat-ico">${rhIcon('server')}</span><div class="rh-stat-val">${base.length}</div><div class="rh-stat-label">Services</div><div class="rh-stat-sub">${rhPlural(mailboxes, 'mailbox')} included</div></div>
     <div class="rh-stat is-warn"><span class="rh-stat-ico">${rhIcon('clock')}</span><div class="rh-stat-val">${expiring.length}</div><div class="rh-stat-label">Ending within 45 days</div><div class="rh-stat-sub">${next ? rhEsc(next.domain) + ' is next, ' + rhDaysPlain(next.daysLeft) : 'Nothing due soon'}</div></div>
     <div class="rh-stat is-bad"><span class="rh-stat-ico">${rhIcon('alert')}</span><div class="rh-stat-val">${expired.length}</div><div class="rh-stat-label">Expired</div><div class="rh-stat-sub">${expired.length ? 'Renew to bring them back online' : 'All services are current'}</div></div>
-    <div class="rh-stat is-money"><span class="rh-stat-ico">${rhIcon('wallet')}</span><div class="rh-stat-val rh-stat-money">${rhEsc(dueText)}</div><div class="rh-stat-label">Outstanding (BDT)</div>${rateNote ? `<div class="rh-stat-sub">${rhEsc(rateNote)}</div>` : ''}${!rateNote && paidBar || `<div class="rh-stat-sub">${rhPlural(owing.length, 'unpaid invoice')}</div>`}</div>`;
+    <div class="rh-stat is-money"><span class="rh-stat-ico">${rhIcon('wallet')}</span><div class="rh-stat-val rh-stat-money">${rhEsc(dueText)}</div><div class="rh-stat-label">Outstanding (BDT)</div>${rateNote ? `<div class="rh-stat-sub">${rhEsc(rateNote)}</div>` : ''}${bdt.converted && RH.bdtRateDate ? '<div class="rh-stat-sub"><a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates by ExchangeRate-API</a></div>' : ''}${!rateNote && paidBar || `<div class="rh-stat-sub">${rhPlural(owing.length, 'unpaid invoice')}</div>`}</div>`;
 }
 
 /* ---------- Needs attention ---------- */
