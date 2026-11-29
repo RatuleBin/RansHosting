@@ -44,3 +44,11 @@ Invoices use the configured RansHosting logo, or the existing R badge if none is
 ## Consolidated outstanding invoice
 
 On a client record, use **Outstanding balance invoice** to set its optional invoice number, payment instructions, and payment link. The client-specific portal displays an invoice for all outstanding published services linked to that client, including remaining balances on partial payments. It is a live summary, not a new charge or a replacement for the individual invoices. Totals are shown separately by currency; the single payment link is available only for a single-currency balance. Confirm and allocate payments manually against the individual services. The invoice follows the existing portal access mode; use private links if you do not want payment instructions visible on an open client portal.
+
+## Client sign-in rollout
+
+Create a WordPress Subscriber, then link its user ID under **Client portal account** on the matching client record. Signed-in clients see only published services linked to their client ID. For a gradual rollout, choose **Private client links only** under **Reminders & Settings**; existing private links keep working while clients adopt sign-in. When ready, switch to **Client sign-in required** to disable access by link key. The portal still hides client login credentials starting 45 days before the main term ends.
+
+## Renewal reminders for bundles
+
+Automatic reminders for bundles use dated sub-services instead of the main service date. Standalone services still use the main date. Paid and demo services are skipped. Each email identifies the item and quotes the shared bundle balance, not a separate invoice. Successful stages are tracked per item and date; failed sends appear in the existing **Reminders & Settings** log and can be attempted again during the same reminder window. Bundled items without an end date do not receive reminders.

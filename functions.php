@@ -120,6 +120,14 @@ function ranshosting_client_services($client_id, $statuses = 'any') {
         'orderby' => 'title', 'order' => 'ASC',
     ]);
 }
+function ranshosting_linked_clients($user_id) {
+    if (!$user_id) return [];
+    return get_posts([
+        'post_type' => 'rans_client', 'post_status' => ['publish', 'draft', 'private'],
+        'posts_per_page' => 2, 'meta_key' => '_rh_c_wp_user', 'meta_value' => (int) $user_id,
+    ]);
+}
+
 function ranshosting_client_portal_link($name) {
     $args = ['client' => $name];
     if (get_option('rh_portal_access', 'open') === 'key') $args['key'] = ranshosting_client_key($name);
@@ -292,6 +300,15 @@ function ranshosting_render_client_box($post) {
       </div>
     </div>
     <div class="rh-admin-field"><label>Internal notes</label><textarea name="rh_c_notes" rows="2"><?php echo esc_textarea($notes); ?></textarea></div>
+    <?php if (current_user_can('manage_options')) : ?>
+      <div class="rh-admin-box" style="margin-top:16px">
+        <h4><?php esc_html_e('Client portal account', 'ranshosting'); ?></h4>
+        <div class="rh-admin-field"><label><?php esc_html_e('WordPress user ID (optional)', 'ranshosting'); ?>
+          <input type="number" min="1" name="rh_c_wp_user" value="<?php echo esc_attr(ranshosting_get_meta($post->ID, 'c_wp_user')); ?>" />
+        </label></div>
+        <p class="description"><?php esc_html_e('Use a WordPress Subscriber account. One account must be linked to only one client. Clear the field to unlink it.', 'ranshosting'); ?></p>
+      </div>
+    <?php endif; ?>
     <div class="rh-admin-box" style="margin-top:16px">
       <h4><?php esc_html_e('Outstanding balance invoice', 'ranshosting'); ?></h4>
       <p class="description"><?php esc_html_e('Clients can view one invoice for all unpaid balances. Add a payment link here when ready. The link is shown only when the outstanding balance uses one currency.', 'ranshosting'); ?></p>
@@ -371,6 +388,24 @@ add_action('save_post_rans_client', function ($post_id, $post) {
     update_post_meta($post_id, '_rh_c_email', sanitize_email(wp_unslash($_POST['rh_c_email'] ?? '')));
     update_post_meta($post_id, '_rh_c_phone', sanitize_text_field(wp_unslash($_POST['rh_c_phone'] ?? '')));
     update_post_meta($post_id, '_rh_c_notes', sanitize_textarea_field(wp_unslash($_POST['rh_c_notes'] ?? '')));
+
+    if (current_user_can('manage_options') && isset($_POST['rh_c_wp_user']) && is_string($_POST['rh_c_wp_user'])) {
+        $raw_id = wp_unslash($_POST['rh_c_wp_user']);
+        if ($raw_id === '') {
+            delete_post_meta($post_id, '_rh_c_wp_user');
+        } else {
+            $user = ctype_digit($raw_id) ? get_userdata((int) $raw_id) : false;
+            $linked = $user ? ranshosting_linked_clients($user->ID) : [];
+            if ($user && in_array('subscriber', $user->roles, true) && !user_can($user, 'edit_posts')
+                && (!$linked || (count($linked) === 1 && (int) $linked[0]->ID === (int) $post_id))) {
+                update_post_meta($post_id, '_rh_c_wp_user', $user->ID);
+            } else {
+                add_filter('redirect_post_location', function ($location) {
+                    return add_query_arg('rh_account_invalid', '1', $location);
+                });
+            }
+        }
+    }
 
     foreach (['c_balance_invoice' => 'sanitize_text_field', 'c_balance_instructions' => 'sanitize_textarea_field', 'c_balance_link' => 'esc_url_raw'] as $key => $sanitize) {
         $field = 'rh_' . $key;
@@ -1025,6 +1060,13 @@ add_action('admin_post_rh_row_action', function () {
 
 add_action('admin_notices', function () {
     $screen = get_current_screen();
+    if ($screen && $screen->post_type === 'rans_client' && isset($_GET['rh_account_invalid'])) {
+        echo '<div class="notice notice-error"><p>' . esc_html__('The account link was not changed. Use an existing Subscriber user ID that is not linked to another client.', 'ranshosting') . '</p></div>';
+    }
+});
+
+add_action('admin_notices', function () {
+    $screen = get_current_screen();
     if (!$screen || $screen->post_type !== 'rans_hosting_service' || !isset($_GET['rh_incomplete_service_form'])) return;
     echo '<div class="notice notice-error"><p>' . esc_html__('Service details were not updated because the form submission was incomplete. Reload the editor and try again. If this happens with a large service, ask your host to check PHP’s max_input_vars setting.', 'ranshosting') . '</p></div>';
 });
@@ -1137,7 +1179,7 @@ function ranshosting_render_admin_settings_page() {
         update_option('rh_public_credentials', isset($_POST['rh_public_credentials']) ? '1' : '0');
         update_option('rh_creds_on_key', isset($_POST['rh_creds_on_key']) ? '1' : '0');
         $mode = sanitize_key($_POST['rh_portal_access'] ?? 'open');
-        update_option('rh_portal_access', in_array($mode, ['open', 'key'], true) ? $mode : 'open');
+        update_option('rh_portal_access', in_array($mode, ['open', 'key', 'account'], true) ? $mode : 'open');
         update_option('rh_logo_url', esc_url_raw(wp_unslash($_POST['rh_logo_url'] ?? '')));
         update_option('rh_wa_number', preg_replace('/\D+/', '', wp_unslash($_POST['rh_wa_number'] ?? '')));
         update_option('rh_contact_email', sanitize_email(wp_unslash($_POST['rh_contact_email'] ?? '')));
@@ -1198,7 +1240,8 @@ function ranshosting_render_admin_settings_page() {
             <th>Who can open the portal</th>
             <td>
               <label><input type="radio" name="rh_portal_access" value="open" <?php checked($access, 'open'); ?> /> Anyone with the link (current behaviour: the home page lists every client)</label><br />
-              <label><input type="radio" name="rh_portal_access" value="key" <?php checked($access, 'key'); ?> /> <strong>Private client links only</strong> (recommended): visitors need the personal link from <em>Copy client link</em>; logged-in editors still see everything</label>
+              <label><input type="radio" name="rh_portal_access" value="key" <?php checked($access, 'key'); ?> /> <strong>Private client links only</strong> (recommended): visitors need the personal link from <em>Copy client link</em>; logged-in editors still see everything</label><br />
+              <label><input type="radio" name="rh_portal_access" value="account" <?php checked($access, 'account'); ?> /> <strong>Client sign-in required</strong>: clients need a linked WordPress account; private access keys no longer grant entry.</label>
             </td>
           </tr>
           <tr>
@@ -1300,13 +1343,13 @@ function ranshosting_log_reminder($domain, $stage, $to, $ok) {
 }
 
 /** Sends one reminder email for a service. Returns true when wp_mail accepted it. */
-function ranshosting_send_reminder($post_id, $stage) {
-    $end_str = ranshosting_get_meta($post_id, 'end_date');
+function ranshosting_send_reminder($post_id, $stage, $item = null) {
+    $end_str = $item ? $item['end'] : ranshosting_get_meta($post_id, 'end_date');
     $to      = ranshosting_get_meta($post_id, 'client_email');
-    if (!$end_str || !$to) return false;
+    if (!ranshosting_valid_date($end_str) || !is_email($to)) return false;
 
-    $today     = strtotime(wp_date('Y-m-d'));
-    $days_left = (int) ceil((strtotime($end_str) - $today) / DAY_IN_SECONDS);
+    $today     = strtotime(wp_date('Y-m-d') . ' UTC');
+    $days_left = (int) ceil((strtotime($end_str . ' UTC') - $today) / DAY_IN_SECONDS);
     $domain    = get_the_title($post_id);
     $owner     = ranshosting_get_meta($post_id, 'owner', 'there');
     $cur       = ranshosting_get_meta($post_id, 'currency', '৳');
@@ -1317,6 +1360,11 @@ function ranshosting_send_reminder($post_id, $stage) {
     $amount    = $cur . number_format_i18n($due, $due == floor($due) ? 0 : 2);
     $pay_link  = ranshosting_get_meta($post_id, 'payment_link', home_url('/'));
     $plan      = ranshosting_get_meta($post_id, 'plan');
+    if ($item) {
+        $types = ranshosting_service_types();
+        $label = $types[$item['type']] ?? $item['type'];
+        $plan = $label . ($item['name'] !== '' ? ' — ' . $item['name'] : '');
+    }
     $pay_inst  = get_option('rh_payment_instructions', 'bKash / Nagad: +8801575115472');
 
     if ($days_left < 0) {
@@ -1329,7 +1377,7 @@ function ranshosting_send_reminder($post_id, $stage) {
     }
 
     $body  = "Hello {$owner},\n\n{$line}\n\n";
-    $body .= "Amount due: {$amount}\n";
+    $body .= ($item ? "Bundle balance due: {$amount}\n" : "Amount due: {$amount}\n");
     $body .= "Pay online: {$pay_link}\n";
     if ($pay_inst) $body .= "\nOther ways to pay:\n{$pay_inst}\n";
     $body .= "\nQuestions? Message us on WhatsApp: " . ranshosting_wa_display() . "\n\nRegards,\nRansHosting by RansTech Digital";
@@ -1339,7 +1387,7 @@ function ranshosting_send_reminder($post_id, $stage) {
     if ($bcc) $headers[] = 'Bcc: ' . $bcc;
 
     $ok = wp_mail($to, $subject, $body, $headers);
-    ranshosting_log_reminder($domain, $stage, $to, $ok);
+    ranshosting_log_reminder($item ? $domain . ' — ' . $plan : $domain, $stage, $to, $ok);
     return (bool) $ok;
 }
 
@@ -1352,17 +1400,37 @@ function ranshosting_process_renewal_reminders($force = false) {
         'post_status'    => 'publish',
     ]);
 
-    $today = strtotime(wp_date('Y-m-d'));
+    $today = strtotime(wp_date('Y-m-d') . ' UTC');
     $sent_total = 0;
 
     foreach ($posts as $post) {
         if (ranshosting_get_meta($post->ID, 'demo')) continue;               // never email demo clients
         if (ranshosting_get_meta($post->ID, 'payment_status') === 'Paid') continue; // already settled
+        $items = ranshosting_sub_services($post->ID);
+        if ($items) {
+            $previous = ranshosting_get_meta($post->ID, 'item_reminders', []);
+            $previous = is_array($previous) ? $previous : [];
+            $current = [];
+            foreach ($items as $item) {
+                if (!ranshosting_valid_date($item['end'])) continue;
+                $key = hash('sha256', wp_json_encode([$item['type'], $item['name'], $item['end']]));
+                if (isset($current[$key])) continue; // Identical items share one notice.
+                $current[$key] = $previous[$key] ?? [];
+                $days = (int) ((strtotime($item['end'] . ' UTC') - $today) / DAY_IN_SECONDS);
+                $stage = ranshosting_reminder_stage($days);
+                if ($stage && !in_array($stage, $current[$key], true) && ranshosting_send_reminder($post->ID, $stage, $item)) {
+                    $current[$key][] = $stage;
+                    $sent_total++;
+                }
+            }
+            if ($current !== $previous) update_post_meta($post->ID, '_rh_item_reminders', $current);
+            continue;
+        }
         $end_str = ranshosting_get_meta($post->ID, 'end_date');
         $to      = ranshosting_get_meta($post->ID, 'client_email');
         if (!$end_str || !$to) continue;
 
-        $days_left = (int) ceil((strtotime($end_str) - $today) / DAY_IN_SECONDS);
+        $days_left = (int) ceil((strtotime($end_str . ' UTC') - $today) / DAY_IN_SECONDS);
         $stage = ranshosting_reminder_stage($days_left);
         if (!$stage) continue;
 

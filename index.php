@@ -13,11 +13,15 @@ $is_editor       = current_user_can('edit_posts');
 $access_mode     = get_option('rh_portal_access', 'open');
 $selected_client = isset($_GET['client']) ? sanitize_text_field(wp_unslash($_GET['client'])) : '';
 $given_key       = isset($_GET['key']) ? sanitize_text_field(wp_unslash($_GET['key'])) : '';
-$key_ok          = ($selected_client !== '' && $given_key !== '' && hash_equals(ranshosting_client_key($selected_client), $given_key));
-$can_view        = $is_editor || $access_mode === 'open' || $key_ok;
-$show_creds      = $is_editor
-    || get_option('rh_public_credentials', '0') === '1'
-    || ($key_ok && get_option('rh_creds_on_key', '0') === '1');
+$linked_clients = !$is_editor ? ranshosting_linked_clients(get_current_user_id()) : [];
+$account_client = count($linked_clients) === 1 ? $linked_clients[0] : null;
+if ($account_client) $selected_client = $account_client->post_title;
+$key_ok = $access_mode !== 'account' && $selected_client !== '' && $given_key !== ''
+    && hash_equals(ranshosting_client_key($selected_client), $given_key);
+$can_view = $is_editor || $account_client || ($access_mode === 'open' || $key_ok);
+$show_creds = $is_editor || ($account_client !== null)
+    || ($access_mode !== 'account' && (get_option('rh_public_credentials', '0') === '1'
+    || ($key_ok && get_option('rh_creds_on_key', '0') === '1')));
 
 if (!$can_view) {
     ?>
@@ -25,10 +29,10 @@ if (!$can_view) {
       <div class="rh-container">
         <section class="rh-gate">
           <h1>This portal is private</h1>
-          <p>Open the personal link we sent you to see your hosting, domains and invoices. If you can’t find it, message us and we’ll send it again.</p>
+          <p>Sign in with your linked account to see your services and invoices. If you need an account or a private link, contact support.</p>
           <div class="rh-hero-actions">
             <a class="rh-btn rh-btn-primary" href="https://wa.me/<?php echo esc_attr(ranshosting_wa_number()); ?>?text=<?php echo rawurlencode('Hello RansHosting, could you resend my portal link?'); ?>" target="_blank" rel="noopener">Message support</a>
-            <a class="rh-btn rh-btn-outline" href="<?php echo esc_url(wp_login_url(home_url('/'))); ?>">Staff sign in</a>
+            <a class="rh-btn rh-btn-outline" href="<?php echo esc_url(wp_login_url(home_url('/'))); ?>">Sign in</a>
           </div>
         </section>
       </div>
@@ -48,7 +52,9 @@ $query_args = [
     'posts_per_page' => -1,
     'post_status'    => 'publish',
 ];
-if ($selected_client !== '') {
+if ($account_client) {
+    $query_args['meta_query'] = [['key' => '_rh_client_id', 'value' => (int) $account_client->ID]];
+} elseif ($selected_client !== '') {
     $query_args['meta_query'] = [[
         'key'     => '_rh_owner',
         'value'   => $selected_client,
@@ -59,7 +65,7 @@ $service_posts = get_posts($query_args);
 
 $all_owners = [];
 $owner_keys = [];
-if ($selected_client === '') {
+if ($selected_client === '' && !$account_client) {
     $all_posts = get_posts(['post_type' => 'rans_hosting_service', 'posts_per_page' => -1, 'post_status' => 'publish']);
     foreach ($all_posts as $p) {
         $ow = ranshosting_get_meta($p->ID, 'owner');
@@ -253,8 +259,10 @@ $config = [
       <?php if ($selected_client !== '' && $is_editor): ?>
         <a class="rh-btn rh-btn-ghost" href="<?php echo esc_url(home_url('/')); ?>">All clients</a>
       <?php endif; ?>
-      <?php if (!$is_editor): ?>
-        <a class="rh-btn rh-btn-ghost" href="<?php echo esc_url(wp_login_url(home_url('/'))); ?>">Staff sign in</a>
+      <?php if ($account_client): ?>
+        <a class="rh-btn rh-btn-ghost" href="<?php echo esc_url(wp_logout_url(home_url('/'))); ?>">Sign out</a>
+      <?php elseif (!$is_editor): ?>
+        <a class="rh-btn rh-btn-ghost" href="<?php echo esc_url(wp_login_url(home_url('/'))); ?>">Sign in</a>
       <?php endif; ?>
     </div>
   </section>
