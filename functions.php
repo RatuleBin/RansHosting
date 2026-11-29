@@ -35,8 +35,9 @@ function ranshosting_service_types() {
 }
 function ranshosting_billing_cycles() {
     return [
-        'monthly'   => ['label' => __('Monthly', 'ranshosting'),   'months' => 1],
-        'quarterly' => ['label' => __('Quarterly', 'ranshosting'), 'months' => 3],
+        'monthly'   => ['label' => __('1 month', 'ranshosting'),   'months' => 1],
+        'quarterly' => ['label' => __('3 months', 'ranshosting'), 'months' => 3],
+        'semiannual' => ['label' => __('6 months', 'ranshosting'), 'months' => 6],
         'yearly'    => ['label' => __('Yearly', 'ranshosting'),    'months' => 12],
         'biennial'  => ['label' => __('Every 2 years', 'ranshosting'), 'months' => 24],
     ];
@@ -472,7 +473,7 @@ function ranshosting_render_sub_service_row($index, $item = []) {
       <div class="rh-admin-grid">
         <?php foreach ([
             'type' => [__('Service type', 'ranshosting'), ranshosting_service_types(), 'hosting'],
-            'cycle' => [__('Billing cycle', 'ranshosting'), array_map(function ($cycle) { return $cycle['label']; }, ranshosting_billing_cycles()), 'yearly'],
+            'cycle' => [__('Service term', 'ranshosting'), array_map(function ($cycle) { return $cycle['label']; }, ranshosting_billing_cycles()), 'yearly'],
         ] as $key => [$label, $options, $default]) :
             ?>
             <div class="rh-admin-field"><label><?php echo esc_html($label); ?>
@@ -617,6 +618,15 @@ function ranshosting_render_meta_box($post) {
     <div class="rh-admin-box">
       <h4>Main Service Invoice, Dates &amp; Payment</h4>
       <div class="rh-admin-grid">
+        <div class="rh-admin-field">
+          <label for="rh-main-term"><?php esc_html_e('Main service term', 'ranshosting'); ?></label>
+          <select id="rh-main-term" name="rh_billing_cycle" aria-describedby="rh-main-term-help">
+            <?php foreach (ranshosting_billing_cycles() as $key => $cycle) : ?>
+              <option value="<?php echo esc_attr($key); ?>" <?php selected($m['billing_cycle'] ?: 'yearly', $key); ?>><?php echo esc_html($cycle['label']); ?></option>
+            <?php endforeach; ?>
+          </select>
+          <p class="description" id="rh-main-term-help"><?php esc_html_e('Used by Renew term. Choosing a term here does not change the current dates or any sub-service term.', 'ranshosting'); ?></p>
+        </div>
         <div class="rh-admin-field"><label>Term Start Date</label><input type="date" name="rh_start_date" value="<?php echo esc_attr($m['start_date']); ?>" required /></div>
         <div class="rh-admin-field"><label>Term End Date</label><input type="date" name="rh_end_date" value="<?php echo esc_attr($m['end_date']); ?>" required /></div>
         <div class="rh-admin-field">
@@ -723,6 +733,11 @@ add_action('save_post_rans_hosting_service', function ($post_id) {
             return add_query_arg('rh_incomplete_service_form', '1', $location);
         });
         return;
+    }
+
+    if (isset($_POST['rh_billing_cycle']) && is_string($_POST['rh_billing_cycle'])) {
+        $term = sanitize_key(wp_unslash($_POST['rh_billing_cycle']));
+        if (isset(ranshosting_billing_cycles()[$term])) update_post_meta($post_id, '_rh_billing_cycle', $term);
     }
 
     $map = [
