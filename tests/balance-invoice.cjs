@@ -5,8 +5,8 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../index.ph
 const cells = {};
 const $ = id => cells[id] ??= { style: {}, focus() {} };
 const RH = { balanceInvoice: { clientId: 7, number: 'BAL-7', clientName: 'Carmine’s', link: 'https://example.com/pay', instructions: '' } };
-const line = (domain, cost, overrides = {}) => ({domain, cost, currency: '$', clientId: 7, invoiceNo: 'INV-7', paymentStatus: 'Unpaid', ...overrides});
-const RH_DATA = [line('A < B', 10), line('Partial', 20, { paymentStatus: 'Partial', paid: 4 }), line('Paid service', 30, { paymentStatus: 'Paid' }), line('Unrelated', 50, { clientId: 8 }), line('Demo only', 100, { demo: true }), line('Rounded balance', 0.3, { paymentStatus: 'Partial', paid: 0.1 + 0.2 })];
+const line = (domain, cost, overrides = {}) => ({domain, cost, balanceDue: cost, currency: '$', clientId: 7, invoiceNo: 'INV-7', paymentStatus: 'Unpaid', ...overrides});
+const RH_DATA = [line('A < B', 10), line('Partial', 20, { paymentStatus: 'Partial', paid: 4, balanceDue: 16 }), line('Paid service', 30, { paymentStatus: 'Paid', balanceDue: 0 }), line('Unrelated', 50, { clientId: 8 }), line('Demo only', 100, { demo: true }), line('Rounded balance', 0.3, { paymentStatus: 'Partial', paid: 0.1 + 0.2, balanceDue: 0 })];
 const methods = source.match(/^const rh(?:Esc|Balance) = .*$/gm).join('\n');
 const context = vm.createContext({ RH, RH_DATA, $, rhShowInvoice() {}, rhMoney: (cur, amount) => cur + amount.toFixed(2) });
 vm.runInContext(methods + '\n' + source.slice(source.indexOf('function rhOpenBalanceInvoice'), source.indexOf('function rhOpenInvoice')), context);
