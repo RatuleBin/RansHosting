@@ -888,7 +888,7 @@ function rhBundleDetails(r, balance) {
       </li>`).join('')}
     </ul>
     <div class="rh-bundle-total">
-      <div><span class="rh-muted">Invoice ${rhEsc(r.invoiceNo)}</span><br><strong>Total: ${rhEsc(rhMoney(r.currency, r.cost))}</strong></div>
+      <div><span class="rh-muted">Invoice ${rhEsc(r.invoiceNo)}</span><br><strong>${r.paymentStatus === 'Partial' ? 'Remaining balance' : 'Total'}: ${rhEsc(rhMoney(r.currency, r.paymentStatus === 'Partial' ? balance : r.cost))}</strong></div>
       ${r.paymentLink && balance > 0 ? `<a class="rh-btn rh-btn-primary rh-btn-sm" href="${rhEsc(r.paymentLink)}" target="_blank" rel="noopener">Pay ${rhEsc(rhMoney(r.currency, balance))}</a>` : ''}
     </div>
   </section>`;
@@ -966,7 +966,7 @@ function rhOpenInvoice(id) {
     ${r.paymentStatus === 'Partial' && r.paid > 0 ? `
       <div class="rh-inv-line"><span>Total</span><span>${rhEsc(rhMoney(r.currency, r.cost))}</span></div>
       <div class="rh-inv-line"><span>Paid so far</span><span>- ${rhEsc(rhMoney(r.currency, r.paid))}</span></div>` : ''}
-    <div class="rh-inv-total"><span>${bal > 0 ? 'Balance due' : 'Total paid'}</span><span>${rhEsc(rhMoney(r.currency, bal > 0 ? bal : r.cost))}</span></div>
+    <div class="rh-inv-total"><span>${r.paymentStatus === 'Paid' ? 'Total paid' : 'Balance due'}</span><span>${rhEsc(rhMoney(r.currency, r.paymentStatus === 'Paid' ? r.cost : bal))}</span></div>
     ${bal > 0 ? `<div class="rh-inv-pay">
       <strong>How to pay</strong><br/>${rhEsc(RH.payInst).replace(/\n/g, '<br/>')}
       ${r.paymentLink ? `<div style="margin-top:6px;">Pay online: <a href="${rhEsc(r.paymentLink)}" target="_blank" rel="noopener">${rhEsc(r.paymentLink)}</a></div>` : ''}
