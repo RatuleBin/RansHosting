@@ -588,3 +588,23 @@ a:hover { text-decoration: underline; }
 @media print {
   .rh-billing-callout, .rh-result-count { display: none; }
 }
+
+/* Keep invoice actions readable on narrow screens without changing the printable document. */
+.rh-invoice-open { overflow: hidden; }
+.rh-invoice-dialog { max-height: min(92vh, calc(100dvh - 2rem)); }
+.rh-invoice-toolbar { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin-bottom: .8rem; }
+.rh-invoice-toolbar h2 { font-size: 1.2rem; line-height: 1.25; }
+.rh-invoice-paper { overflow-wrap: anywhere; }
+.rh-inv-total { gap: .5rem 1rem; flex-wrap: wrap; background: #edf5ef; }
+.rh-inv-label { color: #52655c; }
+@media (max-width: 540px) {
+  #rh-invoice-modal { padding: 8px; }
+  .rh-invoice-dialog, .rh-invoice-paper { padding: .1rem .85rem .85rem; }
+  .rh-invoice-toolbar { padding-top: .65rem; }
+  .rh-inv-top { gap: .75rem; padding-top: .75rem; }
+  .rh-inv-meta { text-align: left; }
+  .rh-inv-total { font-size: 1rem; }
+}
+@media print {
+  body.rh-invoice-open { overflow: visible; }
+}

@@ -380,11 +380,14 @@ $config = [
 </main>
 
 <!-- Invoice modal -->
-<div class="rh-modal-backdrop" id="rh-invoice-modal" role="dialog" aria-modal="true" aria-label="Invoice">
-  <div class="rh-modal">
+<div class="rh-modal-backdrop" id="rh-invoice-modal" role="dialog" aria-modal="true" aria-labelledby="rh-invoice-title">
+  <div class="rh-modal rh-invoice-dialog">
+    <header class="rh-invoice-toolbar">
+      <h2 id="rh-invoice-title">Invoice</h2>
+      <button type="button" class="rh-btn rh-btn-outline rh-btn-sm" data-act="close-invoice" id="rh-invoice-close">Close</button>
+    </header>
     <div id="rh-invoice-print" class="rh-invoice-paper"></div>
     <div class="rh-modal-actions">
-      <button type="button" class="rh-btn rh-btn-outline rh-btn-sm" data-act="close-invoice" id="rh-invoice-close">Close</button>
       <a class="rh-btn rh-btn-outline rh-btn-sm" id="rh-invoice-mail" href="#" style="display:none;">Email to client</a>
       <button type="button" class="rh-btn rh-btn-primary rh-btn-sm" onclick="rhPrint('invoice')">Print or save as PDF</button>
     </div>
@@ -419,7 +422,7 @@ const RH_DATA = RH.data;
 const rhEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const rhStatusKey = (d) => d < 0 ? 'expired' : (d <= 45 ? 'expiring' : 'active');
 const rhMoney = (cur, n) => cur + Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
-const rhBalance = (r) => r.paymentStatus === 'Paid' ? 0 : (r.paymentStatus === 'Partial' && r.paid > 0 ? Math.max(0, r.cost - r.paid) : r.cost);
+const rhBalance = (r) => r.paymentStatus === 'Paid' ? 0 : (r.paymentStatus === 'Partial' && r.paid > 0 ? Math.max(0, Math.round(r.cost * 100) - Math.round(r.paid * 100)) / 100 : r.cost);
 const rhPlural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 const rhDaysUntil = (dateStr) => {
   const t = Date.parse(dateStr + 'T00:00:00Z'); if (!t) return null;
@@ -902,7 +905,7 @@ function rhSubServiceRows(r) {
   </tr>`).join('');
 }
 
-function rhOpenBalanceInvoice() {
+function rhOpenBalanceInvoice(opener) {
   const invoice = RH.balanceInvoice;
   if (!invoice) return;
   const rows = RH_DATA.filter(r => r.clientId === invoice.clientId && !r.demo && rhBalance(r) > 0);
@@ -927,11 +930,10 @@ function rhOpenBalanceInvoice() {
         : '<p>No online payment link has been set up. Contact support if you need help paying.</p>'}
     </div>`;
   $('rh-invoice-mail').style.display = 'none';
-  $('rh-invoice-modal').style.display = 'flex';
-  $('rh-invoice-close').focus();
+  rhShowInvoice('Outstanding invoice', opener);
 }
 
-function rhOpenInvoice(id) {
+function rhOpenInvoice(id, opener) {
   const r = RH_DATA.find(x => x.id === id);
   if (!r) return;
   const st = String(r.paymentStatus || 'Unpaid').toLowerCase();
@@ -980,14 +982,44 @@ function rhOpenInvoice(id) {
       + '&body=' + encodeURIComponent(`Hello ${r.owner},\n\nInvoice ${r.invoiceNo} for ${r.domain}: ${rhMoney(r.currency, bal > 0 ? bal : r.cost)} ${bal > 0 ? 'due' : 'paid'}.\n` + (r.paymentLink && bal > 0 ? `Pay online: ${r.paymentLink}\n` : '') + `\nRegards,\nRansHosting by RansTech Digital`);
     mail.style.display = '';
   } else { mail.style.display = 'none'; }
-  rhLastFocus = document.activeElement;
-  document.getElementById('rh-invoice-modal').style.display = 'flex';
-  document.getElementById('rh-invoice-close').focus();
+  rhShowInvoice('Service invoice', opener);
+}
+
+function rhShowInvoice(title, opener) {
+  const modal = $('rh-invoice-modal');
+  if (modal.style.display !== 'flex') rhLastFocus = opener || document.activeElement;
+  $('rh-invoice-title').textContent = title;
+  modal.style.display = 'flex';
+  modal.querySelector('.rh-invoice-dialog').scrollTop = 0;
+  document.body.classList.add('rh-invoice-open');
+  $('rh-invoice-close').focus();
 }
 
 function rhCloseInvoice() {
-  document.getElementById('rh-invoice-modal').style.display = 'none';
-  if (rhLastFocus && rhLastFocus.focus) rhLastFocus.focus();
+  const modal = $('rh-invoice-modal');
+  if (modal.style.display !== 'flex') return;
+  modal.style.display = 'none';
+  document.body.classList.remove('rh-invoice-open');
+  const opener = rhLastFocus?.isConnected ? rhLastFocus : $('rh-search');
+  rhLastFocus = null;
+  opener?.focus();
+}
+
+function rhInvoiceKeydown(event) {
+  const modal = $('rh-invoice-modal');
+  if (modal.style.display !== 'flex') return false;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    rhCloseInvoice();
+  } else if (event.key === 'Tab') {
+    const controls = Array.from(modal.querySelectorAll('button:not([disabled]), a[href]')).filter(el => el.getClientRects().length);
+    const first = controls[0], last = controls[controls.length - 1];
+    if (first && (!controls.includes(document.activeElement) || (event.shiftKey ? document.activeElement === first : document.activeElement === last))) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  }
+  return true; // No dashboard shortcuts while an invoice is open.
 }
 
 /* ---------- Saved preferences ---------- */
@@ -1112,7 +1144,7 @@ document.addEventListener('click', (ev) => {
     }
     return;
   }
-  if (t.dataset.act === 'balance-invoice') return rhOpenBalanceInvoice();
+  if (t.dataset.act === 'balance-invoice') return rhOpenBalanceInvoice(t);
   if (t.dataset.confirm) { if (!confirm(t.dataset.confirm)) ev.preventDefault(); return; }
   if (t.dataset.copy !== undefined) return rhCopy(t.dataset.copy, t.dataset.label);
   if (t.dataset.toggle) {
@@ -1125,7 +1157,7 @@ document.addEventListener('click', (ev) => {
   }
   if (t.dataset.clientlink !== undefined) return rhClientLinkFor(t.dataset.clientlink);
   if (t.dataset.ping) return rhPing(t.dataset.ping, t);
-  if (t.dataset.invoice) return rhOpenInvoice(Number(t.dataset.invoice));
+  if (t.dataset.invoice) return rhOpenInvoice(Number(t.dataset.invoice), t);
   if (t.dataset.summary) { const r = RH_DATA.find(x => x.id === Number(t.dataset.summary)); return r && rhCopy(rhSummaryText(r), 'Summary copied'); }
   if (t.dataset.renew) {
     const r = RH_DATA.find(x => x.id === Number(t.dataset.renew));
@@ -1169,6 +1201,7 @@ document.addEventListener('click', (ev) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (rhInvoiceKeydown(e)) return;
   if (e.key === 'Escape') {
     if ($('rh-wa-box').classList.contains('open')) { rhToggleWa(false); return; }
     rhCloseInvoice(); rhHelp(false); document.querySelectorAll('.rh-more[open]').forEach(d => d.removeAttribute('open')); return; }
