@@ -608,3 +608,12 @@ a:hover { text-decoration: underline; }
 @media print {
   body.rh-invoice-open { overflow: visible; }
 }
+
+.rh-filter-summary { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.rh-filter-summary [hidden] { display: none; }
+#rh-toggle-all:disabled { opacity: .55; cursor: default; }
+@media (max-width: 540px) {
+  .rh-filter-summary { width: 100%; justify-content: space-between; }
+  .rh-filter-summary .rh-btn { min-height: 36px; }
+}
+@media print { .rh-filter-summary { display: none; } }

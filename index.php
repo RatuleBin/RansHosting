@@ -298,7 +298,10 @@ $config = [
 
   <div class="rh-section-heading" id="rh-services">
     <div><h2 class="rh-section-title" id="rh-services-heading">Services</h2><p>Find a service and expand it to see billing, renewals, and access details.</p></div>
-    <p class="rh-result-count" id="rh-result-count" role="status"></p>
+    <div class="rh-filter-summary">
+      <p class="rh-result-count" id="rh-result-count" role="status"></p>
+      <button type="button" class="rh-btn rh-btn-outline rh-btn-sm" id="rh-reset-filters" data-act="clear" hidden>Clear filters</button>
+    </div>
   </div>
   <div class="rh-toolbar" id="rh-toolbar">
     <section class="rh-controls" aria-label="Filters">
@@ -329,7 +332,7 @@ $config = [
         <option value="expiry-desc">Latest renewal first</option>
         <option value="name">Domain A to Z</option>
         <option value="owner">Client A to Z</option>
-        <option value="amount">Highest balance first</option>
+        <option value="amount">Highest balance first (BDT)</option>
       </select>
     </section>
 
@@ -669,19 +672,45 @@ function rhBase() {
     if (ownerVal !== 'all' && r.owner !== ownerVal) return false;
     if (typeVal !== 'all' && !(r.subServices.length ? r.subServices.some(item => item.type === typeVal) : r.type === typeVal)) return false;
     if (!q) return true;
-    return [r.domain, r.owner, r.clientEmail, r.serverIp, r.registrar, r.plan, r.typeLabel, r.invoiceNo, ...(r.emails || []), ...r.subServices.flatMap(item => [item.label, item.name, item.emails, item.notes]), ...(r.logins || []).map(l => l.label)].join(' ').toLowerCase().includes(q);
+    return [r.domain, r.ownerLabel, r.owner, r.clientEmail, r.serverIp, r.registrar, r.plan, r.typeLabel, r.invoiceNo, ...(r.emails || []), ...r.subServices.flatMap(item => [item.label, item.name, item.emails, item.notes]), ...(r.logins || []).map(l => l.label)].join(' ').toLowerCase().includes(q);
   });
 }
 const rhTabMatch = (r, tab) => tab === 'all' || (tab === 'unpaid' ? rhBalance(r) > 0 : rhStatusKey(r.daysLeft) === tab);
 
+function rhResetFilters() {
+  const owner = $('rh-owner-filter');
+  if (owner) owner.value = 'all';
+  $('rh-type-filter').value = 'all';
+  $('rh-search').value = '';
+  rhState.tab = 'all';
+}
+
+function rhSortAmount(rows) {
+  const balances = Object.create(null);
+  for (const row of rows) {
+    const amount = rhBalance(row);
+    if (amount > 0) balances[row.currency] = (balances[row.currency] || 0) + amount;
+  }
+  const result = rhOutstandingBdt(balances, RH.bdtRates, RH.bdtCurrencies);
+  return result.missing.length ? null : result.total;
+}
+
+function rhCompareAmounts(a, b) {
+  if (a === b) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return b - a;
+}
+
 function rhSort(list) {
   const mode = $('rh-sort').value;
+  const amounts = mode === 'amount' ? new Map(list.map(row => [row, rhSortAmount([row])])) : null;
   const by = {
     'expiry': (a, b) => a.daysLeft - b.daysLeft,
     'expiry-desc': (a, b) => b.daysLeft - a.daysLeft,
     'name': (a, b) => a.domain.localeCompare(b.domain),
     'owner': (a, b) => a.owner.localeCompare(b.owner) || a.daysLeft - b.daysLeft,
-    'amount': (a, b) => rhBalance(b) - rhBalance(a) || a.daysLeft - b.daysLeft
+    'amount': (a, b) => rhCompareAmounts(amounts.get(a), amounts.get(b)) || a.daysLeft - b.daysLeft
   }[mode];
   return list.slice().sort(by);
 }
@@ -690,12 +719,18 @@ function rhSort(list) {
 function rhGroupList(list) {
   const groups = new Map();
   list.forEach(r => { if (!groups.has(r.owner)) groups.set(r.owner, []); groups.get(r.owner).push(r); });
+  const mode = $('rh-sort').value;
+  const entries = [...groups.entries()];
+  if (mode === 'amount') {
+    const amounts = new Map(entries.map(([owner, rows]) => [owner, rhSortAmount(rows)]));
+    return entries.sort((a, b) => rhCompareAmounts(amounts.get(a[0]), amounts.get(b[0])) || a[0].localeCompare(b[0]));
+  }
   const keyFn = {
     'expiry': ([, rs]) => Math.min(...rs.map(x => x.daysLeft)),
-    'expiry-desc': ([, rs]) => -Math.max(...rs.map(x => x.daysLeft)),
-    'amount': ([, rs]) => -rs.reduce((a, x) => a + rhBalance(x), 0)
-  }[$('rh-sort').value];
-  return [...groups.entries()].sort((a, b) => (keyFn ? keyFn(a) - keyFn(b) : 0) || a[0].localeCompare(b[0]));
+    'expiry-desc': ([, rs]) => -Math.max(...rs.map(x => x.daysLeft))
+  }[mode];
+  if (mode === 'name') return entries.sort((a, b) => a[1][0].domain.localeCompare(b[1][0].domain) || a[0].localeCompare(b[0]));
+  return entries.sort((a, b) => (keyFn ? keyFn(a) - keyFn(b) : 0) || a[0].localeCompare(b[0]));
 }
 
 function rhGroupHead(owner, rs) {
@@ -853,6 +888,8 @@ function rhRender() {
   const gBtn = $('rh-toggle-group'); if (gBtn) gBtn.setAttribute('aria-pressed', rhState.group ? 'true' : 'false');
   document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === rhState.view ? 'true' : 'false'));
   const hasQ = !!($('rh-search').value || '').length;
+  const owner = $('rh-owner-filter');
+  $('rh-reset-filters').hidden = !(hasQ || (owner && owner.value !== 'all') || $('rh-type-filter').value !== 'all' || rhState.tab !== 'all');
   const clr = document.querySelector('.rh-search-clear'); if (clr) clr.hidden = !hasQ;
   const kb = $('rh-search-kbd'); if (kb) kb.hidden = hasQ;
   if (!RH_DATA.length) {
@@ -868,18 +905,23 @@ function rhRender() {
       box.innerHTML = list.map(r => rhServiceCard(r, rhState.open.has(r.id))).join('');
     }
   }
-  const toggleAll = $('rh-toggle-all');
-  if (toggleAll) {
-    const allOpen = list.length && list.every(r => rhState.open.has(r.id));
-    toggleAll.textContent = allOpen ? 'Collapse all' : 'Expand all';
-    toggleAll.dataset.state = allOpen ? 'open' : 'closed';
-  }
+  rhUpdateExpandAll(list);
   if (rhState.highlight) {
     const t = $('svc-' + rhState.highlight);
     if (t) { t.classList.add('is-flash'); t.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }); }
     rhState.highlight = null;
   }
   rhSavePrefs();
+}
+
+function rhUpdateExpandAll(list) {
+  const toggleAll = $('rh-toggle-all');
+  if (toggleAll) {
+    const allOpen = list.length && list.every(r => rhState.open.has(r.id));
+    toggleAll.disabled = list.length === 0;
+    toggleAll.textContent = allOpen ? 'Collapse all' : 'Expand all';
+    toggleAll.dataset.state = allOpen ? 'open' : 'closed';
+  }
 }
 
 function rhSetOpen(id, open) {
@@ -889,7 +931,12 @@ function rhSetOpen(id, open) {
   card.classList.toggle('is-open', open);
   detail.hidden = !open;
   const btn = card.querySelector('[data-expand]');
-  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (btn) {
+    btn.setAttribute('aria-expanded', String(open));
+    const service = RH_DATA.find(row => row.id === id);
+    if (service) btn.setAttribute('aria-label', `${open ? 'Hide' : 'Show'} details for ${service.domain}`);
+  }
+  rhUpdateExpandAll(rhBase().filter(row => rhTabMatch(row, rhState.tab)));
 }
 
 /* ---------- Invoice ---------- */
@@ -1192,9 +1239,7 @@ document.addEventListener('click', (ev) => {
   if (t.dataset.expand) { const id = Number(t.dataset.expand); return rhSetOpen(id, !rhState.open.has(id)); }
   if (t.dataset.dot) {
     const id = Number(t.dataset.dot);
-    rhState.tab = 'all';
-    const sel = $('rh-owner-filter'); if (sel) sel.value = 'all';
-    $('rh-type-filter').value = 'all'; $('rh-search').value = '';
+    rhResetFilters();
     rhState.open.add(id); rhState.highlight = id;
     history.replaceState(null, '', '#svc-' + id);
     return rhRender();
@@ -1212,9 +1257,9 @@ document.addEventListener('click', (ev) => {
   if (t.dataset.act === 'toggle-group') { rhState.group = !rhState.group; return rhRender(); }
   if (t.dataset.act === 'export-csv') return rhExportCsv();
   if (t.dataset.act === 'clear') {
-    const sel = $('rh-owner-filter'); if (sel) sel.value = 'all';
-    $('rh-type-filter').value = 'all'; $('rh-search').value = ''; rhState.tab = 'all';
-    return rhRender();
+    rhResetFilters();
+    rhRender();
+    return $('rh-search').focus();
   }
   if (t.dataset.act === 'toggle-all') {
     const open = t.dataset.state !== 'open';
@@ -1248,7 +1293,7 @@ $('rh-search').addEventListener('input', rhRender);
   const tb = $('rh-toolbar');
   if (tb) { const chk = () => tb.classList.toggle('is-stuck', tb.getBoundingClientRect().top <= 1); window.addEventListener('scroll', chk, { passive: true }); chk(); }
   const m = /^#svc-(\d+)$/.exec(location.hash);
-  if (m) { const id = Number(m[1]); if (RH_DATA.some(r => r.id === id)) { rhState.open.add(id); rhState.highlight = id; } }
+  if (m) { const id = Number(m[1]); if (RH_DATA.some(r => r.id === id)) { rhResetFilters(); rhState.open.add(id); rhState.highlight = id; } }
   rhRender();
 })();
 </script>
