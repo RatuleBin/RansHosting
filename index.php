@@ -466,16 +466,32 @@ function rhToast(msg) {
   rhToast._t = setTimeout(() => t.classList.remove('show'), 2400);
 }
 
-function rhCopy(txt, label) {
-  const done = () => rhToast(label || 'Copied');
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(txt).then(done, () => rhToast('Copy failed. Select the text and copy it manually.'));
-  } else {
-    const ta = document.createElement('textarea');
-    ta.value = txt; document.body.appendChild(ta); ta.select();
-    try { document.execCommand('copy'); done(); } catch (e) { rhToast('Copy failed. Select the text and copy it manually.'); }
+async function rhCopy(txt, label) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(txt);
+      rhToast(label || 'Copied');
+      return true;
+    }
+  } catch (_) { /* Try legacy copy when browser permissions block the clipboard. */ }
+
+  const previous = document.activeElement;
+  const ta = document.createElement('textarea');
+  ta.value = txt;
+  ta.readOnly = true;
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  document.body.appendChild(ta);
+  let copied = false;
+  try {
+    ta.select();
+    copied = document.execCommand('copy') === true;
+  } catch (_) { /* The browser may not support legacy copy. */ }
+  finally {
     ta.remove();
+    if (previous?.isConnected) previous.focus({ preventScroll: true });
   }
+  rhToast(copied ? (label || 'Copied') : 'Could not access the clipboard. Check your browser permissions and try again.');
+  return copied;
 }
 
 function rhDaysLabel(d) {
@@ -650,13 +666,38 @@ function rhReminderMailto(r) {
 }
 
 function rhSummaryText(r) {
-  return [
-    `${r.domain} (${r.owner})`,
-    `Service: ${r.typeLabel}${r.plan ? ', ' + r.plan : ''}`,
-    `Term: ${r.startDate} to ${r.endDate} (${rhDaysPlain(r.daysLeft)})`,
-    `Amount: ${rhMoney(r.currency, r.cost)}${r.cycleLabel ? ' ' + String(r.cycleLabel).toLowerCase() : ''}, ${r.paymentStatus}${rhBalance(r) > 0 ? ', balance ' + rhMoney(r.currency, rhBalance(r)) : ''}`,
-    r.paymentLink && rhBalance(r) > 0 ? `Pay: ${r.paymentLink}` : ''
-  ].filter(Boolean).join('\n');
+  const money = amount => rhMoney(r.currency, amount);
+  const term = (start, end) => `${start || 'Not set'} to ${end || 'Not set'}`;
+  const balance = rhBalance(r);
+  const lines = [
+    'RansHosting — Service summary',
+    `Service: ${r.domain}`,
+    `Client: ${r.ownerLabel || r.owner || 'Not set'}`,
+    r.clientEmail && `Contact email: ${r.clientEmail}`,
+    '',
+    'SERVICE DETAILS',
+    `${r.typeLabel}${r.plan ? ' — ' + r.plan : ''}`,
+    r.cycleLabel && `Service term: ${r.cycleLabel}`,
+    `Dates: ${term(r.startDate, r.endDate)}${r.endDate ? ' (' + rhDaysPlain(r.daysLeft) + ')' : ''}`,
+    r.emails?.length && `Email accounts: ${r.emails.join(', ')}`,
+    r.notes && `Notes: ${r.notes}`,
+  ];
+  if (r.subServices?.length) {
+    lines.push('', 'SUB-SERVICES');
+    r.subServices.forEach((item, i) => {
+      lines.push(`${i + 1}. ${item.label}${item.name ? ' — ' + item.name : ''}`,
+        item.cycle && `   Service term: ${item.cycle}`,
+        `   Dates: ${term(item.start, item.end)}`, `   Amount: ${money(item.cost)}`,
+        item.emails && `   Email accounts: ${item.emails}`,
+        item.notes && `   Notes: ${item.notes.replace(/\r?\n/g, '\n   ')}`);
+    });
+  }
+  const paid = r.paymentStatus === 'Paid' ? r.cost : r.paymentStatus === 'Partial' ? Math.max(0, Number(r.paid) || 0) : 0;
+  lines.push('', 'BILLING', `Invoice: ${r.invoiceNo}`, `Invoice total: ${money(r.cost)}`,
+    `Payment status: ${r.paymentStatus}`, `Amount paid: ${money(paid)}`, `Remaining balance: ${money(balance)}`,
+    balance > 0 && r.paymentLink && `Payment link: ${r.paymentLink}`);
+  if (r.terminationDate) lines.push(r.terminated ? `Portal status: Terminated (${r.terminationDate})` : `Termination deadline if unpaid: ${r.terminationDate}`);
+  return lines.filter(line => typeof line === 'string').join('\n');
 }
 
 /* ---------- State & filtering ---------- */
