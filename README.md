@@ -60,3 +60,5 @@ The **Outstanding (BDT)** panel automatically converts USD, CAD, EUR, and GBP us
 ## Private portal
 
 The portal requires WordPress sign-in. Staff use their existing accounts; clients need a Subscriber account linked from their client record. Public and access-key-only viewing are disabled. Set or reset passwords in WordPress, never in theme files. After deployment, purge existing page/CDN caches and verify the portal is excluded from caching before testing logged-out access.
+
+Client share links are an exception to sign-in. Copy the signed link from a published client record or use **Copy link** on the staff dashboard. It opens only that client’s published services and invoices, never includes login credentials, and expires after about 30 days. Anyone who receives or forwards it can open it until it expires. Older unsigned links must be replaced. Keep shared portal HTML excluded from hosting and CDN caches.
