@@ -620,3 +620,9 @@ a:hover { text-decoration: underline; }
 
 .rh-brand-fallback { display: inline-flex; align-items: center; gap: .65rem; }
 [data-rh-logo][hidden], [data-rh-logo-fallback][hidden] { display: none; }
+
+.rh-login-gate { margin: clamp(2rem, 8vh, 6rem) auto; padding: clamp(1.25rem, 4vw, 2.25rem); background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.rh-login-gate .rh-brand-logo { margin: 0 0 1rem; max-width: 100%; object-fit: contain; }
+.rh-login-gate label { display: block; font-weight: 650; margin-bottom: .35rem; }
+.rh-login-gate input:not([type="submit"]) { width: 100%; padding: .7rem; border-radius: 10px; color: var(--text); background: var(--bg-input); border: 1px solid var(--border-strong); font: inherit; }
+.rh-login-gate input[type="submit"] { width: 100%; padding: .75rem; border: 0; border-radius: 10px; background: var(--brand); color: #151b22; font: inherit; font-weight: 700; cursor: pointer; }
