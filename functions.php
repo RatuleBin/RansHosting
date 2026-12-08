@@ -31,9 +31,6 @@ function ranshosting_contact_email() {
     $e = sanitize_email((string) get_option('rh_contact_email', ''));
     return $e !== '' ? $e : 'ratul@ranstechdigital.com';
 }
-function ranshosting_client_key($owner) {
-    return substr(hash_hmac('sha256', strtolower(trim((string) $owner)), wp_salt('auth')), 0, 16);
-}
 function ranshosting_service_types() {
     return [
         'hosting'     => __('Web hosting', 'ranshosting'),
@@ -339,7 +336,7 @@ function ranshosting_render_client_box($post) {
     <div class="rh-admin-grid">
       <div class="rh-admin-field"><label>Reminder email</label><input type="email" name="rh_c_email" value="<?php echo esc_attr($email); ?>" /></div>
       <div class="rh-admin-field"><label>WhatsApp number</label><input type="text" name="rh_c_phone" value="<?php echo esc_attr($phone); ?>" placeholder="+88017..." /></div>
-      <div class="rh-admin-field"><label>Private portal link</label>
+      <div class="rh-admin-field"><label>Portal link (sign-in required)</label>
         <?php if ($post->post_status !== 'auto-draft' && $post->post_title !== ''): ?>
           <input type="text" readonly onclick="this.select()" value="<?php echo esc_attr(ranshosting_client_portal_link($post->post_title)); ?>" />
         <?php else: ?>
@@ -372,7 +369,7 @@ function ranshosting_render_client_box($post) {
         <textarea name="rh_c_balance_instructions" rows="3"><?php echo esc_textarea(ranshosting_get_meta($post->ID, 'c_balance_instructions')); ?></textarea>
       </label></div>
     </div>
-    <p class="description" style="margin-top:8px;">Contact details here are copied onto every service of this client, so reminders and invoices always use them. Renaming a client changes its private portal link.</p>
+    <p class="description" style="margin-top:8px;">Contact details here are copied onto every service of this client, so reminders and invoices always use them. The portal link requires WordPress sign-in.</p>
     <?php
 }
 

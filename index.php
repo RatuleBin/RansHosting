@@ -10,19 +10,17 @@ $rh_logo = ranshosting_logo_url();
 
 /* ---------- Access control ---------- */
 $is_editor       = current_user_can('edit_posts');
-$access_mode = 'account';
 $selected_client = isset($_GET['client']) && is_string($_GET['client']) ? sanitize_text_field(wp_unslash($_GET['client'])) : '';
 $linked_clients = !$is_editor ? ranshosting_linked_clients(get_current_user_id()) : [];
 $account_client = count($linked_clients) === 1 ? $linked_clients[0] : null;
 if ($account_client) $selected_client = $account_client->post_title;
-$show_creds = $is_editor || $account_client !== null;
-
-if (!$show_creds) {
+if (!$is_editor && !$account_client) {
     ?>
     <main id="rh-main">
       <div class="rh-container">
         <section class="rh-gate rh-login-gate" aria-labelledby="rh-login-title">
           <?php if ($rh_logo): ?><img class="rh-brand-logo" src="<?php echo esc_url($rh_logo); ?>" alt="RansHosting" /><?php endif; ?>
+          <p class="rh-eyebrow rh-login-eyebrow">RansHosting · Account access</p>
           <h1 id="rh-login-title">Private client portal</h1>
           <?php if (is_user_logged_in()): ?>
             <p>This account is not linked to a client. Contact support or sign out to use a different account.</p>
@@ -35,7 +33,10 @@ if (!$show_creds) {
                 'label_log_in' => __('Sign in', 'ranshosting'),
                 'remember' => false,
             ]); ?>
-            <a href="<?php echo esc_url(wp_lostpassword_url()); ?>">Forgot your password?</a>
+            <div class="rh-login-links">
+              <a href="<?php echo esc_url(wp_lostpassword_url()); ?>">Forgot your password?</a>
+              <button type="button" class="rh-btn rh-btn-outline rh-btn-sm" onclick="rhToggleWa(true, this)">Contact support</button>
+            </div>
           <?php endif; ?>
         </section>
       </div>
@@ -67,19 +68,13 @@ if ($account_client) {
 $service_posts = get_posts($query_args);
 
 $all_owners = [];
-$owner_keys = [];
 if ($selected_client === '' && !$account_client) {
-    $all_posts = get_posts(['post_type' => 'rans_hosting_service', 'posts_per_page' => -1, 'post_status' => 'publish']);
-    foreach ($all_posts as $p) {
-        $ow = ranshosting_get_meta($p->ID, 'owner');
-        if ($ow !== '' && !in_array($ow, $all_owners, true)) {
-            $all_owners[] = $ow;
-        }
+    foreach ($service_posts as $service_post) {
+        $owner = ranshosting_get_meta($service_post->ID, 'owner');
+        if ($owner !== '') $all_owners[$owner] = $owner;
     }
-    sort($all_owners);
-    if ($is_editor) {
-        foreach ($all_owners as $ow) { $owner_keys[$ow] = ranshosting_client_key($ow); }
-    }
+    $all_owners = array_values($all_owners);
+    natcasesort($all_owners);
 }
 
 /* Editors get shortcuts per client (edit, add a service). */
@@ -118,9 +113,9 @@ foreach ($service_posts as $p) {
             $logins_out[] = [
                 'label' => (string) ($l['label'] ?? ''),
                 'url'   => (string) ($l['url'] ?? ''),
-                'user'  => $show_creds ? (string) ($l['user'] ?? '') : '',
-                'pass'  => $show_creds ? (string) ($l['pass'] ?? '') : '',
-                'note'  => $show_creds ? (string) ($l['note'] ?? '') : '',
+                'user'  => (string) ($l['user'] ?? ''),
+                'pass'  => (string) ($l['pass'] ?? ''),
+                'note'  => (string) ($l['note'] ?? ''),
             ];
         }
     }
@@ -219,8 +214,6 @@ $config = [
     'payInst'     => $pay_instructions,
     'home'        => home_url('/'),
     'editor'      => $is_editor,
-    'accessMode'  => $access_mode,
-    'ownerKeys'   => (object) $owner_keys,
     'types'       => $types,
     'contact'     => ranshosting_contact_email(),
     'waDisplay'   => ranshosting_wa_display(),
@@ -229,7 +222,6 @@ $config = [
     'addUrl'      => $is_editor ? $add_service_url : '',
     'addClientUrl'=> $is_editor ? $add_client_url : '',
     'clients'     => (object) $client_index,
-    'showCreds'   => (bool) $show_creds,
 ];
 ?>
 
@@ -536,7 +528,6 @@ function rhCredBlock(l, key) {
           <button type="button" class="rh-btn rh-btn-ghost rh-btn-xs" data-toggle="rh_pw_${key}" aria-label="Show or hide password">${rhIcon('eye')}</button>
           <button type="button" class="rh-btn rh-btn-ghost rh-btn-xs" data-copy="${rhEsc(pass)}" data-label="Password copied">Copy</button>
         </span></div>` : ''}
-      ${!RH.showCreds && !user && !pass ? '<div class="rh-login-note">Username and password are private.</div>' : ''}
       ${l.note ? `<div class="rh-login-note">${rhEsc(l.note)}</div>` : ''}
     </div>`;
 }
@@ -1254,13 +1245,12 @@ function rhClientLink() {
 }
 function rhClientLinkFor(owner) {
   if (owner === 'all') {
-    rhToast(RH.accessMode === 'key' ? 'Pick a client first. Private links are made per client.' : 'Pick a client first to copy their link.');
+    rhToast('Pick a client first to copy their portal link. Sign-in is required.');
     return;
   }
   const url = new URL(RH.home);
   url.searchParams.set('client', owner);
-  if (RH.accessMode === 'key' && RH.ownerKeys[owner]) url.searchParams.set('key', RH.ownerKeys[owner]);
-  rhCopy(url.toString(), 'Link for ' + owner + ' copied');
+  rhCopy(url.toString(), 'Portal link copied. Sign-in is required.');
 }
 
 /* ---------- Events ---------- */
