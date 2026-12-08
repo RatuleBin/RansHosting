@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) {
 ranshosting_disable_portal_page_cache();
 get_header();
 
-$rh_logo = get_option('rh_logo_url', '');
+$rh_logo = ranshosting_logo_url();
 
 /* ---------- Access control ---------- */
 $is_editor       = current_user_can('edit_posts');
@@ -237,11 +237,12 @@ $config = [
     <div class="rh-hero-copy">
       <div class="rh-brandline">
         <?php if ($rh_logo): ?>
-          <img class="rh-brand-logo" src="<?php echo esc_url($rh_logo); ?>" alt="RansTech Digital" />
-        <?php else: ?>
+          <img data-rh-logo class="rh-brand-logo" src="<?php echo esc_url($rh_logo); ?>" alt="RansTech Digital" />
+        <?php endif; ?>
+        <span class="rh-brand-fallback" data-rh-logo-fallback <?php if ($rh_logo) echo 'hidden'; ?>>
           <span class="rh-brand-badge" aria-hidden="true">R</span>
           <span class="rh-brand-text"><span class="rh-brand-name">RansHosting</span><span class="rh-brand-by">by RansTech Digital</span></span>
-        <?php endif; ?>
+        </span>
       </div>
       <p class="rh-eyebrow">Client portal</p>
       <h1>
@@ -1016,6 +1017,10 @@ function rhSubServiceRows(r) {
   </tr>`).join('');
 }
 
+function rhInvoiceLogo(url) {
+  return `${url ? `<img data-rh-logo class="rh-inv-logo" src="${rhEsc(url)}" alt="RansTech Digital">` : ''}<div class="rh-inv-badge" data-rh-logo-fallback${url ? ' hidden' : ''}>R</div>`;
+}
+
 function rhOpenBalanceInvoice(opener) {
   const invoice = RH.balanceInvoice;
   if (!invoice) return;
@@ -1026,7 +1031,7 @@ function rhOpenBalanceInvoice(opener) {
   const amounts = Array.from(totals, ([currency, cents]) => rhMoney(currency, cents / 100));
   $('rh-invoice-print').innerHTML = `
     <div class="rh-inv-top">
-      <div class="rh-inv-brand">${RH.invoiceLogo ? `<img class="rh-inv-logo" src="${rhEsc(RH.invoiceLogo)}" alt="RansTech Digital">` : '<div class="rh-inv-badge">R</div>'}</div>
+      <div class="rh-inv-brand">${rhInvoiceLogo(RH.invoiceLogo)}</div>
       <div class="rh-inv-meta"><strong>Outstanding invoice ${rhEsc(invoice.number)}</strong><br>${rhEsc(invoice.clientName)}</div>
     </div>
     <table class="rh-inv-table">
@@ -1054,7 +1059,7 @@ function rhOpenInvoice(id, opener) {
   document.getElementById('rh-invoice-print').innerHTML = `
     <div class="rh-inv-top">
       <div class="rh-inv-brand">
-        ${RH.invoiceLogo ? `<img class="rh-inv-logo" src="${rhEsc(RH.invoiceLogo)}" alt="RansTech Digital">` : '<div class="rh-inv-badge">R</div>'}
+        ${rhInvoiceLogo(RH.invoiceLogo)}
       </div>
       <div class="rh-inv-meta">
         <strong>Invoice ${rhEsc(r.invoiceNo)}</strong><br/>
@@ -1348,6 +1353,20 @@ document.addEventListener('keydown', (e) => {
 
 ['rh-owner-filter', 'rh-type-filter', 'rh-sort'].forEach(id => { const el = $(id); if (el) el.addEventListener('change', rhRender); });
 $('rh-search').addEventListener('input', rhRender);
+
+function rhLogoFallback(image) {
+  if (!image.matches('img[data-rh-logo]')) return;
+  const fallback = image.parentElement.querySelector('[data-rh-logo-fallback]');
+  if (!fallback) return;
+  image.hidden = true;
+  fallback.hidden = false;
+}
+document.addEventListener('error', event => {
+  if (event.target instanceof HTMLImageElement) rhLogoFallback(event.target);
+}, true);
+document.querySelectorAll('img[data-rh-logo]').forEach(image => {
+  if (image.complete && !image.naturalWidth) rhLogoFallback(image);
+});
 
 (function init() {
   rhLoadPrefs();

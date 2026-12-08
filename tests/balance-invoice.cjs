@@ -9,7 +9,7 @@ const line = (domain, cost, overrides = {}) => ({domain, cost, balanceDue: cost,
 const RH_DATA = [line('A < B', 10), line('Partial', 20, { paymentStatus: 'Partial', paid: 4, balanceDue: 16 }), line('Paid service', 30, { paymentStatus: 'Paid', balanceDue: 0 }), line('Unrelated', 50, { clientId: 8 }), line('Demo only', 100, { demo: true }), line('Rounded balance', 0.3, { paymentStatus: 'Partial', paid: 0.1 + 0.2, balanceDue: 0 })];
 const methods = source.match(/^const rh(?:Esc|Balance) = .*$/gm).join('\n');
 const context = vm.createContext({ RH, RH_DATA, $, rhShowInvoice() {}, rhMoney: (cur, amount) => cur + amount.toFixed(2) });
-vm.runInContext(methods + '\n' + source.slice(source.indexOf('function rhOpenBalanceInvoice'), source.indexOf('function rhOpenInvoice')), context);
+vm.runInContext(methods + '\n' + source.slice(source.indexOf('function rhInvoiceLogo'), source.indexOf('function rhOpenInvoice')), context);
 context.rhOpenBalanceInvoice();
 let html = $('rh-invoice-print').innerHTML;
 assert.match(html, /Pay \$26\.00/);

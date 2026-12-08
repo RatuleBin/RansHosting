@@ -9,6 +9,16 @@ define('RANSHOSTING_WA_NUMBER', '8801575115472'); // default; can be changed und
 /* =========================================================================
    Helpers
    ========================================================================= */
+function ranshosting_logo_url() {
+    $url = get_option('rh_logo_url', '');
+    $url = is_string($url) ? esc_url_raw(trim($url), ['http', 'https']) : '';
+    if ($url === '') {
+        $logo_id = (int) get_theme_mod('custom_logo');
+        $url = $logo_id ? wp_get_attachment_image_url($logo_id, 'full') : '';
+    }
+    return $url ?: '';
+}
+
 function ranshosting_wa_number() {
     $n = preg_replace('/\D+/', '', (string) get_option('rh_wa_number', ''));
     return $n !== '' ? $n : RANSHOSTING_WA_NUMBER;
@@ -1345,7 +1355,7 @@ function ranshosting_render_admin_settings_page() {
           <tr>
             <th>Portal logo URL</th>
             <td><input type="url" name="rh_logo_url" value="<?php echo esc_attr($logo_url); ?>" class="large-text" placeholder="https://ranstechdigital.com/wp-content/.../logo.png" />
-              <p class="description">Replaces the built-in mark in the header. Use a logo that works on a dark background.</p></td>
+              <p class="description">Used on the portal and invoices. Use a direct image URL. Leave blank to use the WordPress Site Logo, if set.</p></td>
           </tr>
           <tr>
             <th>Support WhatsApp number</th>
