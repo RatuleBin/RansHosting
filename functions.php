@@ -173,9 +173,31 @@ function ranshosting_linked_clients($user_id) {
     ]);
 }
 
-function ranshosting_client_portal_link($name) {
-    $args = ['client' => $name];
-    return add_query_arg(array_map('rawurlencode', $args), home_url('/'));
+function ranshosting_share_signature($id, $expires) {
+    return hash_hmac('sha256', "ranshosting-share:v1:{$id}:{$expires}", wp_salt('auth'));
+}
+
+function ranshosting_client_portal_link($id) {
+    $id = (int) $id;
+    $expires = (int) (floor(time() / DAY_IN_SECONDS) + 31) * DAY_IN_SECONDS;
+    return add_query_arg([
+        'rh_share' => $id,
+        'rh_expires' => $expires,
+        'rh_token' => ranshosting_share_signature($id, $expires),
+    ], home_url('/'));
+}
+
+function ranshosting_shared_client($query) {
+    $id = $query['rh_share'] ?? '';
+    $expires = $query['rh_expires'] ?? '';
+    $token = $query['rh_token'] ?? '';
+    if (!is_string($id) || !preg_match('/^[1-9][0-9]{0,17}$/D', $id)
+        || !is_string($expires) || !preg_match('/^[0-9]{1,10}$/D', $expires)
+        || !is_string($token) || !preg_match('/^[a-f0-9]{64}$/D', $token)
+        || (int) $expires <= time()
+        || !hash_equals(ranshosting_share_signature((int) $id, (int) $expires), $token)) return null;
+    $client = get_post((int) $id);
+    return $client && $client->post_type === 'rans_client' && $client->post_status === 'publish' ? $client : null;
 }
 
 /* =========================================================================
@@ -336,11 +358,11 @@ function ranshosting_render_client_box($post) {
     <div class="rh-admin-grid">
       <div class="rh-admin-field"><label>Reminder email</label><input type="email" name="rh_c_email" value="<?php echo esc_attr($email); ?>" /></div>
       <div class="rh-admin-field"><label>WhatsApp number</label><input type="text" name="rh_c_phone" value="<?php echo esc_attr($phone); ?>" placeholder="+88017..." /></div>
-      <div class="rh-admin-field"><label>Portal link (sign-in required)</label>
-        <?php if ($post->post_status !== 'auto-draft' && $post->post_title !== ''): ?>
-          <input type="text" readonly onclick="this.select()" value="<?php echo esc_attr(ranshosting_client_portal_link($post->post_title)); ?>" />
+      <div class="rh-admin-field"><label>Share link (no sign-in required)</label>
+        <?php if ($post->post_status === 'publish'): ?>
+          <input type="text" readonly onclick="this.select()" value="<?php echo esc_attr(ranshosting_client_portal_link($post->ID)); ?>" />
         <?php else: ?>
-          <input type="text" readonly value="Available after you save the client" />
+          <input type="text" readonly value="Available after you publish the client" />
         <?php endif; ?>
       </div>
     </div>
@@ -369,7 +391,7 @@ function ranshosting_render_client_box($post) {
         <textarea name="rh_c_balance_instructions" rows="3"><?php echo esc_textarea(ranshosting_get_meta($post->ID, 'c_balance_instructions')); ?></textarea>
       </label></div>
     </div>
-    <p class="description" style="margin-top:8px;">Contact details here are copied onto every service of this client, so reminders and invoices always use them. The portal link requires WordPress sign-in.</p>
+    <p class="description" style="margin-top:8px;">Contact details here are copied onto every service of this client, so reminders and invoices always use them. Anyone with the share link can view this client’s services and invoices without signing in. Links expire after about 30 days.</p>
     <?php
 }
 
@@ -1328,7 +1350,7 @@ function ranshosting_render_admin_settings_page() {
           </tr>
           <tr>
             <th>Who can open the portal</th>
-            <td>Sign-in is required. Staff can manage services; clients need a linked WordPress account. Old access keys do not grant entry.</td>
+            <td>Staff sign in. Clients can use a linked account or a signed, expiring share link. Old links without a share token do not grant entry.</td>
           </tr>
           <tr>
             <th>Portal logo URL</th>

@@ -4,6 +4,7 @@ if (!defined('ABSPATH')) {
 }
 
 ranshosting_disable_portal_page_cache();
+header('Referrer-Policy: no-referrer', true);
 get_header();
 
 $rh_logo = ranshosting_logo_url();
@@ -13,8 +14,10 @@ $is_editor       = current_user_can('edit_posts');
 $selected_client = isset($_GET['client']) && is_string($_GET['client']) ? sanitize_text_field(wp_unslash($_GET['client'])) : '';
 $linked_clients = !$is_editor ? ranshosting_linked_clients(get_current_user_id()) : [];
 $account_client = count($linked_clients) === 1 ? $linked_clients[0] : null;
-if ($account_client) $selected_client = $account_client->post_title;
-if (!$is_editor && !$account_client) {
+$shared_client = !$is_editor && !$account_client ? ranshosting_shared_client($_GET) : null;
+$portal_client = $account_client ?: $shared_client;
+if ($portal_client) $selected_client = $portal_client->post_title;
+if (!$is_editor && !$portal_client) {
     ?>
     <main id="rh-main">
       <div class="rh-container">
@@ -56,8 +59,8 @@ $query_args = [
     'posts_per_page' => -1,
     'post_status'    => 'publish',
 ];
-if ($account_client) {
-    $query_args['meta_query'] = [['key' => '_rh_client_id', 'value' => (int) $account_client->ID]];
+if ($portal_client) {
+    $query_args['meta_query'] = [['key' => '_rh_client_id', 'value' => (int) $portal_client->ID]];
 } elseif ($selected_client !== '') {
     $query_args['meta_query'] = [[
         'key'     => '_rh_owner',
@@ -68,7 +71,7 @@ if ($account_client) {
 $service_posts = get_posts($query_args);
 
 $all_owners = [];
-if ($selected_client === '' && !$account_client) {
+if ($selected_client === '' && !$portal_client) {
     foreach ($service_posts as $service_post) {
         $owner = ranshosting_get_meta($service_post->ID, 'owner');
         if ($owner !== '') $all_owners[$owner] = $owner;
@@ -83,6 +86,7 @@ if ($is_editor) {
     foreach (ranshosting_clients() as $c) {
         $client_index[$c->post_title] = [
             'id'   => $c->ID,
+            'share' => $c->post_status === 'publish' ? ranshosting_client_portal_link($c->ID) : '',
             'edit' => get_edit_post_link($c->ID, 'raw'),
             'add'  => admin_url('post-new.php?post_type=rans_hosting_service&rh_client=' . $c->ID),
         ];
@@ -108,7 +112,7 @@ foreach ($service_posts as $p) {
     $termination_date = $has_end && $balance > 0 ? gmdate('Y-m-d', strtotime($end_date . ' +30 days UTC')) : '';
     $logins_locked = !$is_editor && $has_end && $days_left <= 45;
     $logins_out = [];
-    if (!$logins_locked) {
+    if (!$logins_locked && !$shared_client) {
         foreach (ranshosting_get_logins($p->ID) as $l) {
             $logins_out[] = [
                 'label' => (string) ($l['label'] ?? ''),
@@ -139,6 +143,7 @@ foreach ($service_posts as $p) {
         'emails'        => $items ? [] : array_values(array_filter(array_map('trim', explode(',', (string) ranshosting_get_meta($p->ID, 'domain_emails'))))),
         'clientId'      => (int) ranshosting_get_meta($p->ID, 'client_id'),
         'logins'        => $logins_out,
+        'sharedView'    => (bool) $shared_client,
         'loginsLocked'  => $logins_locked,
         'terminated'    => $terminated,
         'terminationDate' => $termination_date,
@@ -608,7 +613,7 @@ function rhServiceCard(r, open) {
 
         <div class="rh-cell">
           <h4>Logins (${logins.length})</h4>
-          ${r.loginsLocked ? '<p class="rh-muted">Portal login details are hidden starting 45 days before expiry. Contact support for access.</p>' : logins.length ? logins.map((l, i) => rhCredBlock(l, r.id + '_' + i)).join('') : '<span class="rh-muted">No logins on file for this service.</span>'}
+          ${r.sharedView ? '<p class="rh-muted">Login credentials are not shared through this link.</p>' : r.loginsLocked ? '<p class="rh-muted">Portal login details are hidden starting 45 days before expiry. Contact support for access.</p>' : logins.length ? logins.map((l, i) => rhCredBlock(l, r.id + '_' + i)).join('') : '<span class="rh-muted">No logins on file for this service.</span>'}
         </div>
 
         <div class="rh-cell">
@@ -1245,12 +1250,12 @@ function rhClientLink() {
 }
 function rhClientLinkFor(owner) {
   if (owner === 'all') {
-    rhToast('Pick a client first to copy their portal link. Sign-in is required.');
+    rhToast('Pick a client first to copy their share link.');
     return;
   }
-  const url = new URL(RH.home);
-  url.searchParams.set('client', owner);
-  rhCopy(url.toString(), 'Portal link copied. Sign-in is required.');
+  const url = RH.clients?.[owner]?.share;
+  if (!url) { rhToast('Publish the client record to create a share link.'); return; }
+  rhCopy(url, 'Client share link copied. Anyone with the link can view it until it expires.');
 }
 
 /* ---------- Events ---------- */
