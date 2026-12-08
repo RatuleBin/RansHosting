@@ -617,3 +617,6 @@ a:hover { text-decoration: underline; }
   .rh-filter-summary .rh-btn { min-height: 36px; }
 }
 @media print { .rh-filter-summary { display: none; } }
+
+.rh-brand-fallback { display: inline-flex; align-items: center; gap: .65rem; }
+[data-rh-logo][hidden], [data-rh-logo-fallback][hidden] { display: none; }
