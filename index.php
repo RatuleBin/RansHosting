@@ -1150,17 +1150,37 @@ function rhLoadPrefs() {
 
 /* ---------- Calendar (.ics) ---------- */
 function rhIcsEsc(s) { return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
-function rhIcsFold(line) { const out = []; while (line.length > 73) { out.push(line.slice(0, 73)); line = ' ' + line.slice(73); } out.push(line); return out.join('\r\n'); }
+function rhIcsFold(line) {
+  const encoder = new TextEncoder();
+  const parts = [];
+  let current = '', bytes = 0;
+  for (const character of line) {
+    const size = encoder.encode(character).length;
+    if (bytes + size > 75) { parts.push(current); current = ' '; bytes = 1; }
+    current += character;
+    bytes += size;
+  }
+  parts.push(current);
+  return parts.join('\r\n');
+}
+
+function rhNextCalendarDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
+  const time = Date.parse(value + 'T00:00:00Z');
+  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value) return null;
+  const next = new Date(time + 864e5).toISOString().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(next) ? next : null;
+}
 function rhBuildIcs(rows) {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//RansHosting//Renewals//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:RansHosting renewals'];
   let n = 0;
   rows.forEach(r => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.endDate || '')) return;
+    const next = rhNextCalendarDate(r.endDate);
+    if (!next) return;
     n++;
-    const next = new Date(Date.parse(r.endDate + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
     const bal = rhBalance(r);
-    const desc = `${r.typeLabel}${r.plan ? ', ' + r.plan : ''}. Client: ${r.owner}. Term ends ${r.endDate}. ${bal > 0 ? 'Balance due ' + rhMoney(r.currency, bal) + '.' : 'Paid.'} Questions? WhatsApp ${RH.waDisplay}.`;
+    const desc = `${r.typeLabel}${r.plan ? ', ' + r.plan : ''}. Client: ${r.ownerLabel || r.owner}. Term ends ${r.endDate}. ${bal > 0 ? 'Balance due ' + rhMoney(r.currency, bal) + '.' : 'Paid.'} Questions? WhatsApp ${RH.waDisplay}.`;
     L.push('BEGIN:VEVENT', 'UID:rh-' + r.id + '-' + r.endDate + '@ranshosting', 'DTSTAMP:' + stamp,
       'DTSTART;VALUE=DATE:' + r.endDate.replace(/-/g, ''), 'DTEND;VALUE=DATE:' + next.replace(/-/g, ''),
       'SUMMARY:' + rhIcsEsc('Renew ' + r.domain + ' (' + r.typeLabel + ')'), 'DESCRIPTION:' + rhIcsEsc(desc), 'TRANSP:TRANSPARENT');
@@ -1208,21 +1228,21 @@ function rhPing(domain, btn) {
     .catch(() => { btn.textContent = 'Unreachable'; btn.classList.add('is-down'); setTimeout(() => { btn.innerHTML = prev; btn.classList.remove('is-down'); }, 4000); });
 }
 
+function rhCsvCell(value) {
+  let text = String(value == null ? '' : value);
+  if (typeof value !== 'number' && /^(?:[\t\r\n]|[\s\uFEFF]*[=+\-@＝＋－＠])/.test(text)) text = "'" + text;
+  return '"' + text.replace(/"/g, '""') + '"';
+}
+
 function rhExportCsv() {
   const rows = rhSort(rhBase().filter(r => rhTabMatch(r, rhState.tab)));
   if (!rows.length) { rhToast('Nothing to export with these filters.'); return; }
   const head = ['Domain', 'Client', 'Client email', 'Client phone', 'Service type', 'Plan', 'Billing cycle', 'Term start', 'Term end', 'Days left', 'Status', 'Domain expiry', 'SSL', 'Server IP', 'Registrar', 'Currency', 'Cost', 'Paid', 'Balance', 'Payment status', 'Invoice no', 'Logins on file'];
-  const cell = (v) => { let s = String(v == null ? '' : v); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-  const lines = [head.map(cell).join(',')].concat(rows.map(r => [
-    r.domain, r.owner, r.clientEmail, r.clientPhone, r.typeLabel, r.plan, r.cycleLabel, r.startDate, r.endDate, r.daysLeft,
+  const lines = [head.map(rhCsvCell).join(',')].concat(rows.map(r => [
+    r.domain, r.ownerLabel || r.owner, r.clientEmail, r.clientPhone, r.typeLabel, r.plan, r.cycleLabel, r.startDate, r.endDate, r.daysLeft,
     rhStatusKey(r.daysLeft), r.domainExpiry, r.sslStatus, r.serverIp, r.registrar, r.currency, r.cost, r.paid, rhBalance(r), r.paymentStatus, r.invoiceNo, (r.logins || []).length
-  ].map(cell).join(',')));
-  const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'ranshosting-services-' + new Date().toISOString().slice(0, 10) + '.csv';
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  ].map(rhCsvCell).join(',')));
+  rhDownload('ranshosting-services-' + new Date().toISOString().slice(0, 10) + '.csv', '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8');
   rhToast(rhPlural(rows.length, 'service') + ' exported (logins are never included)');
 }
 
