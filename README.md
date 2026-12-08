@@ -56,3 +56,7 @@ Automatic reminders for bundles use dated sub-services instead of the main servi
 Choose **Main service term** under **Main Service Invoice, Dates & Payment** to set how far **Renew term** advances the main service. Each sub-service has its own **Service term** option. Available terms are 1 month, 3 months, 6 months, yearly, and every 2 years. Selecting a term does not overwrite existing dates.
 
 The **Outstanding (BDT)** panel automatically converts USD, CAD, EUR, and GBP using daily ExchangeRate-API rates fetched by WordPress Cron. The dashboard keeps the last successful rates if a refresh fails and flags rates older than two days. Before the first refresh, configured manual rates are available as fallbacks; missing rates are disclosed. Under **Reminders & Settings**, click **Refresh exchange rates now** to fetch immediately. Your host must allow outbound requests to `open.er-api.com`. Individual invoices and payment links remain in their original currencies.
+
+## Private portal
+
+The portal requires WordPress sign-in. Staff use their existing accounts; clients need a Subscriber account linked from their client record. Public and access-key-only viewing are disabled. Set or reset passwords in WordPress, never in theme files. After deployment, purge existing page/CDN caches and verify the portal is excluded from caching before testing logged-out access.

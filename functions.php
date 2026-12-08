@@ -178,7 +178,6 @@ function ranshosting_linked_clients($user_id) {
 
 function ranshosting_client_portal_link($name) {
     $args = ['client' => $name];
-    if (get_option('rh_portal_access', 'open') === 'key') $args['key'] = ranshosting_client_key($name);
     return add_query_arg(array_map('rawurlencode', $args), home_url('/'));
 }
 
@@ -1271,10 +1270,6 @@ function ranshosting_render_admin_settings_page() {
         }
         update_option('rh_payment_instructions', sanitize_textarea_field(wp_unslash($_POST['rh_payment_instructions'] ?? '')));
         update_option('rh_auto_cron_enabled', isset($_POST['rh_auto_cron_enabled']) ? '1' : '0');
-        update_option('rh_public_credentials', isset($_POST['rh_public_credentials']) ? '1' : '0');
-        update_option('rh_creds_on_key', isset($_POST['rh_creds_on_key']) ? '1' : '0');
-        $mode = sanitize_key($_POST['rh_portal_access'] ?? 'open');
-        update_option('rh_portal_access', in_array($mode, ['open', 'key', 'account'], true) ? $mode : 'open');
         update_option('rh_logo_url', esc_url_raw(wp_unslash($_POST['rh_logo_url'] ?? '')));
         update_option('rh_wa_number', preg_replace('/\D+/', '', wp_unslash($_POST['rh_wa_number'] ?? '')));
         update_option('rh_contact_email', sanitize_email(wp_unslash($_POST['rh_contact_email'] ?? '')));
@@ -1310,9 +1305,6 @@ function ranshosting_render_admin_settings_page() {
 
     $pay_inst = get_option('rh_payment_instructions', 'bKash / Nagad: +8801575115472');
     $cron_on  = get_option('rh_auto_cron_enabled', '1');
-    $pub_cred = get_option('rh_public_credentials', '0');
-    $key_cred = get_option('rh_creds_on_key', '0');
-    $access   = get_option('rh_portal_access', 'open');
     $logo_url = get_option('rh_logo_url', '');
     $wa       = get_option('rh_wa_number', '');
     $contact  = get_option('rh_contact_email', '');
@@ -1339,19 +1331,7 @@ function ranshosting_render_admin_settings_page() {
           </tr>
           <tr>
             <th>Who can open the portal</th>
-            <td>
-              <label><input type="radio" name="rh_portal_access" value="open" <?php checked($access, 'open'); ?> /> Anyone with the link (current behaviour: the home page lists every client)</label><br />
-              <label><input type="radio" name="rh_portal_access" value="key" <?php checked($access, 'key'); ?> /> <strong>Private client links only</strong> (recommended): visitors need the personal link from <em>Copy client link</em>; logged-in editors still see everything</label><br />
-              <label><input type="radio" name="rh_portal_access" value="account" <?php checked($access, 'account'); ?> /> <strong>Client sign-in required</strong>: clients need a linked WordPress account; private access keys no longer grant entry.</label>
-            </td>
-          </tr>
-          <tr>
-            <th>Credentials</th>
-            <td>
-              <label><input type="checkbox" name="rh_creds_on_key" value="1" <?php checked($key_cred, '1'); ?> /> Show a client their own usernames and passwords on their private link</label><br />
-              <label><input type="checkbox" name="rh_public_credentials" value="1" <?php checked($pub_cred, '1'); ?> /> Show credentials to every visitor (not recommended)</label>
-              <p class="description">When both are off, only logged-in editors see credentials.</p>
-            </td>
+            <td>Sign-in is required. Staff can manage services; clients need a linked WordPress account. Old access keys do not grant entry.</td>
           </tr>
           <tr>
             <th>Portal logo URL</th>

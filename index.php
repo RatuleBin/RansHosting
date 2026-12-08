@@ -10,30 +10,33 @@ $rh_logo = ranshosting_logo_url();
 
 /* ---------- Access control ---------- */
 $is_editor       = current_user_can('edit_posts');
-$access_mode     = get_option('rh_portal_access', 'open');
-$selected_client = isset($_GET['client']) ? sanitize_text_field(wp_unslash($_GET['client'])) : '';
-$given_key       = isset($_GET['key']) ? sanitize_text_field(wp_unslash($_GET['key'])) : '';
+$access_mode = 'account';
+$selected_client = isset($_GET['client']) && is_string($_GET['client']) ? sanitize_text_field(wp_unslash($_GET['client'])) : '';
 $linked_clients = !$is_editor ? ranshosting_linked_clients(get_current_user_id()) : [];
 $account_client = count($linked_clients) === 1 ? $linked_clients[0] : null;
 if ($account_client) $selected_client = $account_client->post_title;
-$key_ok = $access_mode !== 'account' && $selected_client !== '' && $given_key !== ''
-    && hash_equals(ranshosting_client_key($selected_client), $given_key);
-$can_view = $is_editor || $account_client || ($access_mode === 'open' || $key_ok);
-$show_creds = $is_editor || ($account_client !== null)
-    || ($access_mode !== 'account' && (get_option('rh_public_credentials', '0') === '1'
-    || ($key_ok && get_option('rh_creds_on_key', '0') === '1')));
+$show_creds = $is_editor || $account_client !== null;
 
-if (!$can_view) {
+if (!$show_creds) {
     ?>
     <main id="rh-main">
       <div class="rh-container">
-        <section class="rh-gate">
-          <h1>This portal is private</h1>
-          <p>Sign in with your linked account to see your services and invoices. If you need an account or a private link, contact support.</p>
-          <div class="rh-hero-actions">
-            <a class="rh-btn rh-btn-primary" href="https://wa.me/<?php echo esc_attr(ranshosting_wa_number()); ?>?text=<?php echo rawurlencode('Hello RansHosting, could you resend my portal link?'); ?>" target="_blank" rel="noopener">Message support</a>
-            <a class="rh-btn rh-btn-outline" href="<?php echo esc_url(wp_login_url(home_url('/'))); ?>">Sign in</a>
-          </div>
+        <section class="rh-gate rh-login-gate" aria-labelledby="rh-login-title">
+          <?php if ($rh_logo): ?><img class="rh-brand-logo" src="<?php echo esc_url($rh_logo); ?>" alt="RansHosting" /><?php endif; ?>
+          <h1 id="rh-login-title">Private client portal</h1>
+          <?php if (is_user_logged_in()): ?>
+            <p>This account is not linked to a client. Contact support or sign out to use a different account.</p>
+            <a class="rh-btn rh-btn-outline" href="<?php echo esc_url(wp_logout_url(home_url('/'))); ?>">Sign out</a>
+          <?php else: ?>
+            <p>Sign in with your WordPress account to view services and invoices.</p>
+            <?php wp_login_form([
+                'redirect' => home_url('/'),
+                'label_username' => __('Email or username', 'ranshosting'),
+                'label_log_in' => __('Sign in', 'ranshosting'),
+                'remember' => false,
+            ]); ?>
+            <a href="<?php echo esc_url(wp_lostpassword_url()); ?>">Forgot your password?</a>
+          <?php endif; ?>
         </section>
       </div>
     </main>
@@ -267,7 +270,7 @@ $config = [
       <?php if ($selected_client !== '' && $is_editor): ?>
         <a class="rh-btn rh-btn-ghost" href="<?php echo esc_url(home_url('/')); ?>">All clients</a>
       <?php endif; ?>
-      <?php if ($account_client): ?>
+      <?php if (is_user_logged_in()): ?>
         <a class="rh-btn rh-btn-ghost" href="<?php echo esc_url(wp_logout_url(home_url('/'))); ?>">Sign out</a>
       <?php endif; ?>
     </div>
@@ -290,12 +293,6 @@ $config = [
   <section class="rh-attn" id="rh-attn" aria-label="Needs attention" hidden></section>
 
   <section class="rh-timeline" id="rh-timeline" aria-label="Upcoming renewals"></section>
-
-  <?php if (!$show_creds): ?>
-    <div class="rh-notice">
-      <?php echo $key_ok ? 'Logins are kept private on this page. Message support and we’ll share yours securely.' : 'Login details are hidden in this view. Contact support for access.'; ?>
-    </div>
-  <?php endif; ?>
 
   <div class="rh-section-heading" id="rh-services">
     <div><h2 class="rh-section-title" id="rh-services-heading">Services</h2><p>Find a service and expand it to see billing, renewals, and access details.</p></div>
