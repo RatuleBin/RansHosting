@@ -1334,7 +1334,7 @@ function ranshosting_render_admin_settings_page() {
     ?>
     <div class="wrap">
       <h1>RansHosting — Settings &amp; Reminder Engine</h1>
-      <p>Reminder schedule: <strong>45d, 30d, 15d, 10d, 5d, 3d and 24h</strong> before the term end date, plus one overdue notice after expiry. Services marked <em>Paid</em> are skipped, and demo records never receive email.
+      <p>Reminder schedule: <strong>45d, 30d, 15d, 10d, 5d, 3d and 24h</strong> before the term end date, plus an overdue notice (days 1–14) and a final follow-up (days 21–29) after expiry. Services marked <em>Paid</em> are skipped, and demo records never receive email.
          <?php if ($next): ?>Next automatic check: <strong><?php echo esc_html(wp_date('M j, Y H:i', $next)); ?></strong>.<?php endif; ?></p>
       <form method="post">
         <?php wp_nonce_field('rh_settings_nonce'); ?>
@@ -1442,6 +1442,7 @@ function ranshosting_reminder_stage($days_left) {
         ['key' => '3d',  'max' => 3,  'min' => 2],
         ['key' => '24h', 'max' => 1,  'min' => 0],
         ['key' => 'overdue', 'max' => -1, 'min' => -14],
+        ['key' => 'final', 'max' => -21, 'min' => -29],
     ];
     foreach ($stages as $st) {
         if ($days_left <= $st['max'] && $days_left >= $st['min']) return $st['key'];
@@ -1464,15 +1465,15 @@ function ranshosting_send_reminder($post_id, $stage, $item = null) {
 
     $today     = strtotime(wp_date('Y-m-d') . ' UTC');
     $days_left = (int) ceil((strtotime($end_str . ' UTC') - $today) / DAY_IN_SECONDS);
-    $domain    = get_the_title($post_id);
-    $owner     = ranshosting_get_meta($post_id, 'owner', 'there');
+    $domain    = ranshosting_display_title(get_the_title($post_id));
+    $owner     = ranshosting_display_title(ranshosting_get_meta($post_id, 'owner', 'there'));
     $cur       = ranshosting_get_meta($post_id, 'currency', '৳');
     $cost      = ranshosting_service_cost($post_id);
     $paid      = (float) ranshosting_get_meta($post_id, 'paid', 0);
     $status    = ranshosting_get_meta($post_id, 'payment_status', 'Unpaid');
     $due       = ranshosting_balance_due($cost, $paid, $status);
     $amount    = $cur . number_format_i18n($due, $due == floor($due) ? 0 : 2);
-    $pay_link  = ranshosting_get_meta($post_id, 'payment_link', home_url('/'));
+    $pay_link  = esc_url_raw(ranshosting_get_meta($post_id, 'payment_link'), ['https', 'http']);
     $plan      = ranshosting_get_meta($post_id, 'plan');
     if ($item) {
         $types = ranshosting_service_types();
@@ -1481,26 +1482,39 @@ function ranshosting_send_reminder($post_id, $stage, $item = null) {
     }
     $pay_inst  = get_option('rh_payment_instructions', 'bKash / Nagad: +8801575115472');
 
+    $service = $domain . ($plan ? " — {$plan}" : '');
     if ($days_left < 0) {
-        $subject = "Action needed: {$domain} has expired";
-        $ago     = abs($days_left);
-        $line    = "Your service for {$domain}" . ($plan ? " ({$plan})" : '') . " expired on {$end_str} ({$ago} day(s) ago). Please renew soon so your website and email stay online.";
+        $subject = ($stage === 'final' ? 'Final renewal follow-up: ' : 'Renewal overdue: ') . $service;
+        $line = "This term ended on {$end_str}. Please contact us if you’ve already paid or need help renewing.";
+    } elseif ($days_left === 0) {
+        $subject = "Service term ends today: {$service}";
+        $line = "This term ends today ({$end_str}). Please review the renewal details below.";
     } else {
-        $subject = "Renewal notice ({$stage}): {$domain}";
-        $line    = "Your service for {$domain}" . ($plan ? " ({$plan})" : '') . " expires on {$end_str} ({$days_left} day(s) left).";
+        $subject = ($days_left <= 7 ? 'Renewal due soon: ' : 'Upcoming renewal: ') . $service;
+        $line = "This term ends on {$end_str}. Please review your renewal before that date.";
     }
 
-    $body  = "Hello {$owner},\n\n{$line}\n\n";
+    $invoice = ranshosting_get_meta($post_id, 'invoice_no', 'INV-' . $post_id);
+    $body = "Hello {$owner},\n\n{$line}\n\nService: {$service}\nInvoice: {$invoice}\n";
     if ($due > 0) {
-        $body .= ($item ? "Bundle balance due: {$amount}\n" : "Amount due: {$amount}\n");
-        $body .= "Pay online: {$pay_link}\n";
-        if ($pay_inst) $body .= "\nOther ways to pay:\n{$pay_inst}\n";
+        $body .= ($item ? "Bundle balance due: {$amount}\n" : "Balance due: {$amount}\n");
+        if ($pay_link) $body .= "Pay online: {$pay_link}\n";
+        if ($pay_inst) $body .= "\nPayment instructions:\n{$pay_inst}\n";
+        $main_end = ranshosting_get_meta($post_id, 'end_date');
+        if (ranshosting_valid_date($main_end)) {
+            $deadline = gmdate('Y-m-d', strtotime($main_end . ' +30 days UTC'));
+            $body .= $deadline <= wp_date('Y-m-d')
+                ? "\nThis invoice has reached the portal’s termination deadline. Contact us about reinstatement.\n"
+                : "\nIf the invoice remains unpaid, the portal will mark the service terminated on {$deadline}.\n";
+        }
     }
-    $body .= "\nQuestions? Message us on WhatsApp: " . ranshosting_wa_display() . "\n\nRegards,\nRansHosting by RansTech Digital";
+    $body .= "\nQuestions? Reply to this email or message us on WhatsApp: " . ranshosting_wa_display() . "\n\nThanks,\nRansHosting Support";
 
     $headers = [];
+    $reply_to = ranshosting_contact_email();
+    if (is_email($reply_to)) $headers[] = 'Reply-To: ' . $reply_to;
     $bcc = get_option('rh_admin_email', '');
-    if ($bcc) $headers[] = 'Bcc: ' . $bcc;
+    if (is_email($bcc)) $headers[] = 'Bcc: ' . $bcc;
 
     $ok = wp_mail($to, $subject, $body, $headers);
     ranshosting_log_reminder($item ? $domain . ' — ' . $plan : $domain, $stage, $to, $ok);
