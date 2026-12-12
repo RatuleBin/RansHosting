@@ -1151,7 +1151,7 @@ add_action('admin_post_rh_row_action', function () {
         $msg = 'Term renewed until ' . $new . ' (invoice set to Unpaid).';
     } elseif ($do === 'remind') {
         $res = ranshosting_send_reminder($id, 'manual');
-        $msg = $res ? 'Reminder emailed to the client.' : 'Could not send: add a client email and an end date first.';
+        $msg = $res ? 'Reminder accepted by WordPress mail.' : 'Reminder not accepted. Check the service is published, is not a demo, and has a valid client email and end date. See the reminder log for mail failures.';
     }
     if (isset($_GET['from']) && $_GET['from'] === 'portal') {
         wp_safe_redirect(home_url('/') . '#svc-' . $id);
@@ -1311,7 +1311,7 @@ function ranshosting_render_admin_settings_page() {
     }
     if (isset($_POST['rh_run_reminders_now']) && check_admin_referer('rh_settings_nonce')) {
         $sent_count = ranshosting_process_renewal_reminders(true);
-        echo '<div class="notice notice-success"><p>' . esc_html("Processed reminders. Sent {$sent_count} email(s).") . '</p></div>';
+        echo '<div class="notice notice-success"><p>' . esc_html("Processed reminders. WordPress mail accepted {$sent_count} email(s).") . '</p></div>';
     }
     if (isset($_POST['rh_test_email']) && check_admin_referer('rh_settings_nonce')) {
         $to = get_option('rh_admin_email') ?: get_option('admin_email');
@@ -1334,8 +1334,12 @@ function ranshosting_render_admin_settings_page() {
     ?>
     <div class="wrap">
       <h1>RansHosting — Settings &amp; Reminder Engine</h1>
-      <p>Reminder schedule: <strong>45d, 30d, 15d, 10d, 5d, 3d and 24h</strong> before the term end date, plus an overdue notice (days 1–14) and a final follow-up (days 21–29) after expiry. Services marked <em>Paid</em> are skipped, and demo records never receive email.
-         <?php if ($next): ?>Next automatic check: <strong><?php echo esc_html(wp_date('M j, Y H:i', $next)); ?></strong>.<?php endif; ?></p>
+      <div class="card" style="max-width:900px;margin-bottom:16px">
+        <h2>Renewal sequence</h2>
+        <p><strong>Before or on expiry:</strong> 45, 30, 15, 10, 5, 3 and 1 day before the term ends. If the daily check misses the last day before expiry, it can send that reminder on the expiry date.</p>
+        <p><strong>After expiry:</strong> An overdue notice on days 1–14 and a final follow-up on days 21–29. Paid and demo services are skipped by automatic checks.</p>
+        <p><strong>Automatic reminders:</strong> <?php echo $cron_on === '1' ? 'Enabled' : 'Paused'; ?><?php if ($cron_on === '1' && $next): ?> · Next scheduled check: <?php echo esc_html(wp_date('M j, Y H:i', $next)); ?><?php endif; ?></p>
+      </div>
       <form method="post">
         <?php wp_nonce_field('rh_settings_nonce'); ?>
         <table class="form-table">
@@ -1395,10 +1399,12 @@ function ranshosting_render_admin_settings_page() {
         </p>
 
         <h2>Recent reminder activity</h2>
+        <p class="description">Accepted means WordPress handed off the email. It does not confirm delivery to the client’s inbox.</p>
         <?php if (!$log): ?>
           <p class="description">Nothing sent yet.</p>
         <?php else: ?>
-          <table class="widefat striped" style="max-width:900px">
+          <div style="max-width:900px;overflow-x:auto">
+          <table class="widefat striped">
             <thead><tr><th>When</th><th>Service</th><th>Stage</th><th>Sent to</th><th>Result</th></tr></thead>
             <tbody>
             <?php foreach (array_slice($log, 0, 30) as $row): ?>
@@ -1407,11 +1413,12 @@ function ranshosting_render_admin_settings_page() {
                 <td><?php echo esc_html($row['domain']); ?></td>
                 <td><?php echo esc_html($row['stage']); ?></td>
                 <td><?php echo esc_html($row['to']); ?></td>
-                <td><?php echo $row['ok'] ? 'Sent' : '<strong style="color:#b91c1c">Failed</strong>'; ?></td>
+                <td><?php echo $row['ok'] ? 'Accepted' : '<strong style="color:#b91c1c">Failed</strong>'; ?></td>
               </tr>
             <?php endforeach; ?>
             </tbody>
           </table>
+          </div>
           <p><button type="submit" name="rh_clear_log" class="button-link">Clear log</button></p>
         <?php endif; ?>
       </form>
@@ -1459,6 +1466,7 @@ function ranshosting_log_reminder($domain, $stage, $to, $ok) {
 
 /** Sends one reminder email for a service. Returns true when wp_mail accepted it. */
 function ranshosting_send_reminder($post_id, $stage, $item = null) {
+    if (get_post_status($post_id) !== 'publish' || ranshosting_get_meta($post_id, 'demo')) return false;
     $end_str = $item ? $item['end'] : ranshosting_get_meta($post_id, 'end_date');
     $to      = ranshosting_get_meta($post_id, 'client_email');
     if (!ranshosting_valid_date($end_str) || !is_email($to)) return false;
@@ -1545,7 +1553,7 @@ function ranshosting_process_renewal_reminders($force = false) {
                 if (!ranshosting_valid_date($item['end'])) continue;
                 $key = hash('sha256', wp_json_encode([$item['type'], $item['name'], $item['end']]));
                 if (isset($current[$key])) continue; // Identical items share one notice.
-                $current[$key] = $previous[$key] ?? [];
+                $current[$key] = isset($previous[$key]) && is_array($previous[$key]) ? $previous[$key] : [];
                 $days = (int) ((strtotime($item['end'] . ' UTC') - $today) / DAY_IN_SECONDS);
                 $stage = ranshosting_reminder_stage($days);
                 if ($stage && !in_array($stage, $current[$key], true) && ranshosting_send_reminder($post->ID, $stage, $item)) {
@@ -1558,7 +1566,7 @@ function ranshosting_process_renewal_reminders($force = false) {
         }
         $end_str = ranshosting_get_meta($post->ID, 'end_date');
         $to      = ranshosting_get_meta($post->ID, 'client_email');
-        if (!$end_str || !$to) continue;
+        if (!ranshosting_valid_date($end_str) || !is_email($to)) continue;
 
         $days_left = (int) ceil((strtotime($end_str . ' UTC') - $today) / DAY_IN_SECONDS);
         $stage = ranshosting_reminder_stage($days_left);
