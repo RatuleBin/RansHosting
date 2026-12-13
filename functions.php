@@ -1112,6 +1112,12 @@ add_action('manage_rans_client_posts_custom_column', function ($col, $post_id) {
     }
 }, 10, 2);
 
+// Use raw query separators when URLs travel through JSON and are escaped in the browser.
+function ranshosting_action_url($args, $nonce_action) {
+    $args['_wpnonce'] = wp_create_nonce($nonce_action);
+    return add_query_arg($args, admin_url('admin-post.php'));
+}
+
 add_filter('post_row_actions', function ($actions, $post) {
     if ($post->post_type !== 'rans_hosting_service' || !current_user_can('edit_post', $post->ID)) return $actions;
     $link = function ($do, $label) use ($post) {
@@ -1127,12 +1133,14 @@ add_filter('post_row_actions', function ($actions, $post) {
 }, 10, 2);
 
 add_action('admin_post_rh_row_action', function () {
-    $do = isset($_GET['do']) ? sanitize_key($_GET['do']) : '';
-    $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
+    $do = isset($_GET['do']) && is_string($_GET['do']) ? sanitize_key(wp_unslash($_GET['do'])) : '';
+    $id = isset($_GET['id']) && is_string($_GET['id']) && ctype_digit($_GET['id']) ? (int) $_GET['id'] : 0;
+    if (!in_array($do, ['paid', 'renew', 'remind'], true)) wp_die('Unknown service action.');
     check_admin_referer('rh_row_' . $do . '_' . $id);
     if (!$id || !current_user_can('edit_post', $id) || get_post_type($id) !== 'rans_hosting_service') wp_die('Not allowed.');
 
     $msg = '';
+    $failed = false;
     if ($do === 'paid') {
         update_post_meta($id, '_rh_payment_status', 'Paid');
         update_post_meta($id, '_rh_paid', ranshosting_service_cost($id));
@@ -1151,13 +1159,14 @@ add_action('admin_post_rh_row_action', function () {
         $msg = 'Term renewed until ' . $new . ' (invoice set to Unpaid).';
     } elseif ($do === 'remind') {
         $res = ranshosting_send_reminder($id, 'manual');
+        $failed = !$res;
         $msg = $res ? 'Reminder accepted by WordPress mail.' : 'Reminder not accepted. Check the service is published, is not a demo, and has a valid client email and end date. See the reminder log for mail failures.';
     }
     if (isset($_GET['from']) && $_GET['from'] === 'portal') {
         wp_safe_redirect(home_url('/') . '#svc-' . $id);
         exit;
     }
-    wp_safe_redirect(add_query_arg('rh_notice', rawurlencode($msg), admin_url('edit.php?post_type=rans_hosting_service')));
+    wp_safe_redirect(add_query_arg(['rh_notice' => rawurlencode($msg), 'rh_notice_error' => $failed ? '1' : '0'], admin_url('edit.php?post_type=rans_hosting_service')));
     exit;
 });
 
@@ -1175,8 +1184,9 @@ add_action('admin_notices', function () {
 });
 
 add_action('admin_notices', function () {
-    if (!empty($_GET['rh_notice']) && current_user_can('edit_posts')) {
-        echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(sanitize_text_field(wp_unslash($_GET['rh_notice']))) . '</p></div>';
+    if (!empty($_GET['rh_notice']) && is_string($_GET['rh_notice']) && current_user_can('edit_posts')) {
+        $class = ($_GET['rh_notice_error'] ?? '') === '1' ? 'notice-error' : 'notice-success';
+        echo '<div class="notice ' . $class . ' is-dismissible"><p>' . esc_html(sanitize_text_field(wp_unslash($_GET['rh_notice']))) . '</p></div>';
     }
 });
 
