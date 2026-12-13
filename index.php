@@ -177,10 +177,10 @@ foreach ($service_posts as $p) {
         'paymentLink'   => ranshosting_get_meta($p->ID, 'payment_link'),
         'demo'          => (bool) ranshosting_get_meta($p->ID, 'demo'),
     ];
-    if ($is_editor) {
+    if ($is_editor && current_user_can('edit_post', $p->ID)) {
         $row['editUrl']  = get_edit_post_link($p->ID, 'raw');
-        $row['paidUrl']  = wp_nonce_url(admin_url('admin-post.php?action=rh_row_action&do=paid&from=portal&id=' . $p->ID), 'rh_row_paid_' . $p->ID);
-        $row['renewUrl'] = wp_nonce_url(admin_url('admin-post.php?action=rh_row_action&do=renew&from=portal&id=' . $p->ID), 'rh_row_renew_' . $p->ID);
+        $row['paidUrl']  = ranshosting_action_url(['action' => 'rh_row_action', 'do' => 'paid', 'from' => 'portal', 'id' => $p->ID], 'rh_row_paid_' . $p->ID);
+        $row['renewUrl'] = ranshosting_action_url(['action' => 'rh_row_action', 'do' => 'renew', 'from' => 'portal', 'id' => $p->ID], 'rh_row_renew_' . $p->ID);
     }
     $services[] = $row;
 }
@@ -223,7 +223,7 @@ $config = [
     'contact'     => ranshosting_contact_email(),
     'waDisplay'   => ranshosting_wa_display(),
     'client'      => $selected_client,
-    'demoUrl'     => $is_editor ? wp_nonce_url(admin_url('admin-post.php?action=rh_load_demo'), 'rh_load_demo') : '',
+    'demoUrl'     => $is_editor ? ranshosting_action_url(['action' => 'rh_load_demo'], 'rh_load_demo') : '',
     'addUrl'      => $is_editor ? $add_service_url : '',
     'addClientUrl'=> $is_editor ? $add_client_url : '',
     'clients'     => (object) $client_index,
@@ -637,7 +637,7 @@ function rhServiceCard(r, open) {
         <button type="button" class="rh-btn rh-btn-wa rh-btn-sm" data-renew="${r.id}">${rhIcon('chat')} Renew via WhatsApp</button>
         <button type="button" class="rh-btn rh-btn-ghost rh-btn-sm" data-summary="${r.id}">${rhIcon('copy')} Copy summary</button>
         ${r.endDate ? `<button type="button" class="rh-btn rh-btn-ghost rh-btn-sm" data-ics="${r.id}">${rhIcon('cal')} Add to calendar</button>` : ''}
-        ${RH.editor ? `
+        ${r.editUrl ? `
           <span class="rh-foot-spacer"></span>
           ${r.clientEmail ? `<a class="rh-btn rh-btn-ghost rh-btn-sm" href="${rhEsc(rhReminderMailto(r))}">${rhIcon('mail')} Email reminder</a>` : ''}
           ${r.paymentStatus !== 'Paid' ? `<a class="rh-btn rh-btn-ghost rh-btn-sm" href="${rhEsc(r.paidUrl)}" data-confirm="Mark ${rhEsc(r.domain)} as paid?">${rhIcon('check')} Mark paid</a>` : ''}
